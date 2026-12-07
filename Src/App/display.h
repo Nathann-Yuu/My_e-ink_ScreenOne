@@ -1,16 +1,19 @@
+/**
+ * @file  display.h
+ * @brief 应用层显示接口：绘图、1bpp 图像流式上传与刷新控制。
+ *
+ * 绘图调用只改内存里的 framebuffer，不会立刻刷屏；display_flush() 才把
+ * 整帧推到面板（本屏一次约 6.2 s）。因此一批元素只付一次波形代价，
+ * 内容没变时 flush 会直接跳过。
+ *
+ * 坐标是逻辑坐标（受旋转影响），超出屏幕的像素自动裁掉。
+ */
 #ifndef DISPLAY_H
 #define DISPLAY_H
 
 #include <stdint.h>
 
 #include "epd.h"
-
-/* Application-level display interface.
- *
- * Drawing calls only touch the in-memory framebuffer.  Nothing reaches the
- * panel until display_flush(), so a batch of primitives costs one waveform
- * (about 6 s on this panel) instead of one per call.
- */
 
 typedef enum {
     DISPLAY_OK = 0,
@@ -54,13 +57,11 @@ uint32_t display_image_crc(void);   /* CRC-32 of what has arrived so far */
  * ~6 s refresh when nothing has changed since the last flush. */
 display_status_t display_flush(uint32_t *elapsed_ms);
 
-/* Partial-refresh path for the seconds-style updates.
+/* 局部刷新路径（HS 档已于 2026-12-07 验证，单帧约 0.52 s）。
  *
- * display_baseline() writes the current frame to both controller RAM banks and
- * runs one full update: that is the reference image.  Every later
- * display_flush_partial() only writes the new frame and lets the controller
- * drive the pixels that differ.  Call display_baseline() after any full
- * refresh if partial updates look wrong. */
+ * display_baseline() 把当前帧写进两个 RAM bank 并整屏刷新一次，作为参照；
+ * 之后 display_flush_partial() 只写新帧，控制器用局部波形更新像素。
+ * 任何整屏刷新后 s_prev 失效，若局刷结果异常，先重做 baseline。 */
 display_status_t display_baseline(uint32_t *elapsed_ms);
 display_status_t display_flush_partial(uint32_t *elapsed_ms);
 

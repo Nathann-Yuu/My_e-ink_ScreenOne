@@ -1,3 +1,14 @@
+/**
+ * @file  epd_gfx.c
+ * @brief 单色图形层：framebuffer、逻辑坐标/旋转、基本图元与 UTF-8 文字。
+ *
+ * framebuffer 是面板原生方向的 1bpp 位图：250 行 x 16 字节（128 像素对齐，
+ * 实际只用 122 像素），bit 1 = 白。所有绘图按逻辑坐标（默认 250x122 横向，
+ * rot=90）进行，set_pixel 里换算成原生坐标。
+ *
+ * 脏标记 s_dirty 记录“自上次刷新以来是否有实际像素变化”，display_flush()
+ * 据此跳过无变化的刷新。
+ */
 #include "epd_gfx.h"
 
 #include <string.h>
@@ -5,15 +16,20 @@
 #include "epd_cnfont.h"
 #include "epd_font.h"
 
-#define EPD_GFX_CELL_WIDTH 6U
+#define EPD_GFX_CELL_WIDTH 6U  /* 5x7 字库含 1 列间距 */
 #define EPD_GFX_CELL_HEIGHT 8U
 
 static uint8_t s_framebuffer[EPD_BUFFER_SIZE];
 static epd_rotation_t s_rotation = EPD_ROT_90;
-/* Set whenever a pixel actually changes; cleared by a flush.  Lets the display
- * layer skip the ~6 s waveform when the host re-sends identical content. */
+/* 只有像素真的改变时才置位；flush 成功后清零。 */
 static uint8_t s_dirty = 1U;
 
+/**
+ * @brief 逻辑坐标 -> 面板原生坐标（考虑旋转）。
+ *
+ * rot=90 时逻辑 250x122 映射到原生 122x250：
+ * nx = y, ny = 249 - x（画面顺时针旋转 90 度）。
+ */
 static void epd_gfx_to_native(int16_t x, int16_t y, int16_t *nx, int16_t *ny)
 {
     switch (s_rotation) {
@@ -37,22 +53,34 @@ static void epd_gfx_to_native(int16_t x, int16_t y, int16_t *nx, int16_t *ny)
     }
 }
 
+/**
+ * @brief 初始化图形层：默认旋转 90 度，framebuffer 清成白色。
+ */
 void epd_gfx_init(void)
 {
     s_rotation = EPD_ROT_90;
     epd_gfx_clear(EPD_COLOR_WHITE);
 }
 
+/**
+ * @brief 设置逻辑旋转（0/90/180/270），只影响后续坐标换算，不重画已有内容。
+ */
 void epd_gfx_set_rotation(epd_rotation_t rotation)
 {
     s_rotation = rotation;
 }
 
+/**
+ * @brief 当前逻辑旋转。
+ */
 epd_rotation_t epd_gfx_rotation(void)
 {
     return s_rotation;
 }
 
+/**
+ * @brief 逻辑宽度（rot=90/270 时为 250，否则 122）。
+ */
 uint16_t epd_gfx_width(void)
 {
     if (s_rotation == EPD_ROT_90 || s_rotation == EPD_ROT_270) {
@@ -61,6 +89,9 @@ uint16_t epd_gfx_width(void)
     return EPD_PANEL_WIDTH;
 }
 
+/**
+ * @brief 逻辑高度（rot=90/270 时为 122，否则 250）。
+ */
 uint16_t epd_gfx_height(void)
 {
     if (s_rotation == EPD_ROT_90 || s_rotation == EPD_ROT_270) {
@@ -69,11 +100,17 @@ uint16_t epd_gfx_height(void)
     return EPD_PANEL_HEIGHT;
 }
 
+/**
+ * @brief 暴露 framebuffer 指针（只读使用），供面板驱动直接写屏。
+ */
 uint8_t *epd_gfx_framebuffer(void)
 {
     return s_framebuffer;
 }
 
+/**
+ * @brief 用单色填满 framebuffer；内容本来就一致时不置脏标记。
+ */
 void epd_gfx_clear(uint8_t color)
 {
     uint8_t value = (color == EPD_COLOR_BLACK) ? 0x00U : 0xFFU;
@@ -87,6 +124,9 @@ void epd_gfx_clear(uint8_t color)
     }
 }
 
+/**
+ * @brief 写一个像素（逻辑坐标）；越界忽略，颜色未变化时不置脏标记。
+ */
 void epd_gfx_set_pixel(int16_t x, int16_t y, uint8_t color)
 {
     int16_t nx;
@@ -115,6 +155,9 @@ void epd_gfx_set_pixel(int16_t x, int16_t y, uint8_t color)
     }
 }
 
+/**
+ * @brief 读一个像素（逻辑坐标）；越界返回黑色。
+ */
 uint8_t epd_gfx_get_pixel(int16_t x, int16_t y)
 {
     int16_t nx;
@@ -133,6 +176,9 @@ uint8_t epd_gfx_get_pixel(int16_t x, int16_t y)
     return (s_framebuffer[index] & mask) ? EPD_COLOR_WHITE : EPD_COLOR_BLACK;
 }
 
+/**
+ * @brief 画水平线：从 (x, y) 向右 width 像素。
+ */
 void epd_gfx_hline(int16_t x, int16_t y, int16_t width, uint8_t color)
 {
     for (int16_t i = 0; i < width; i++) {
@@ -140,6 +186,9 @@ void epd_gfx_hline(int16_t x, int16_t y, int16_t width, uint8_t color)
     }
 }
 
+/**
+ * @brief 画垂直线：从 (x, y) 向下 height 像素。
+ */
 void epd_gfx_vline(int16_t x, int16_t y, int16_t height, uint8_t color)
 {
     for (int16_t i = 0; i < height; i++) {
@@ -147,6 +196,9 @@ void epd_gfx_vline(int16_t x, int16_t y, int16_t height, uint8_t color)
     }
 }
 
+/**
+ * @brief 画任意直线（整数 Bresenham，无浮点）。
+ */
 void epd_gfx_line(int16_t x0, int16_t y0, int16_t x1, int16_t y1, uint8_t color)
 {
     int16_t dx = (x1 > x0) ? (int16_t)(x1 - x0) : (int16_t)(x0 - x1);
@@ -172,6 +224,9 @@ void epd_gfx_line(int16_t x0, int16_t y0, int16_t x1, int16_t y1, uint8_t color)
     }
 }
 
+/**
+ * @brief 画空心矩形（四条边）。
+ */
 void epd_gfx_rect(int16_t x, int16_t y, int16_t width, int16_t height, uint8_t color)
 {
     if (width <= 0 || height <= 0) {
@@ -184,6 +239,9 @@ void epd_gfx_rect(int16_t x, int16_t y, int16_t width, int16_t height, uint8_t c
     epd_gfx_vline((int16_t)(x + width - 1), y, height, color);
 }
 
+/**
+ * @brief 画实心矩形（逐行水平线填充）。
+ */
 void epd_gfx_fill_rect(int16_t x, int16_t y, int16_t width, int16_t height, uint8_t color)
 {
     if (width <= 0 || height <= 0) {
@@ -195,6 +253,11 @@ void epd_gfx_fill_rect(int16_t x, int16_t y, int16_t width, int16_t height, uint
     }
 }
 
+/**
+ * @brief 画 1bpp 位图：行优先、MSB first，位 1 用 fg，位 0 用 bg。
+ *
+ * bg 传 EPD_GFX_TRANSPARENT 时位 0 不画（保留背景）。
+ */
 void epd_gfx_bitmap(int16_t x, int16_t y, int16_t width, int16_t height, const uint8_t *bitmap, uint8_t fg, uint8_t bg)
 {
     int16_t stride = (int16_t)((width + 7) / 8);
@@ -213,6 +276,12 @@ void epd_gfx_bitmap(int16_t x, int16_t y, int16_t width, int16_t height, const u
     }
 }
 
+/**
+ * @brief 画一个 5x7 ASCII 字符，按 scale 放大。
+ *
+ * 字库按列存储，每列低 7 位是自上而下的像素（1 = 墨点）。
+ * bg 非透明时先铺底色；否则只画前景像素。
+ */
 void epd_gfx_char(int16_t x, int16_t y, char ch, uint8_t color, uint8_t bg, uint8_t scale)
 {
     uint8_t glyph = (uint8_t)ch;
@@ -236,6 +305,11 @@ void epd_gfx_char(int16_t x, int16_t y, char ch, uint8_t color, uint8_t bg, uint
     }
 }
 
+/**
+ * @brief 画一行 ASCII 字符串（'\n' 换行到下一行行首）。
+ *
+ * 字宽固定 6*scale 像素（5 像素字形 + 1 像素间距）。
+ */
 void epd_gfx_string(int16_t x, int16_t y, const char *text, uint8_t color, uint8_t bg, uint8_t scale)
 {
     int16_t cursor_x = x;
@@ -258,7 +332,11 @@ void epd_gfx_string(int16_t x, int16_t y, const char *text, uint8_t color, uint8
     }
 }
 
-/* Decode one UTF-8 sequence and advance *text.  Returns U+FFFD on bad input. */
+/**
+ * @brief 解码一个 UTF-8 序列并前移 *text；非法字节返回 U+FFFD。
+ *
+ * 支持 1..4 字节序列，不校验码点范围（字库查不到会画 '?'）。
+ */
 static uint32_t utf8_next(const char **text)
 {
     const uint8_t *s = (const uint8_t *)*text;
@@ -295,6 +373,11 @@ static uint32_t utf8_next(const char **text)
     return cp;
 }
 
+/**
+ * @brief 画一个 16x16 汉字字形（行优先、MSB first，1 = 墨点）。
+ *
+ * @param glyph 32 字节的点阵数据，由 epd_cnfont_lookup() 给出
+ */
 static void epd_gfx_cn_glyph(int16_t x, int16_t y, const uint8_t *glyph,
                              uint8_t color, uint8_t bg, uint8_t scale)
 {
@@ -314,6 +397,11 @@ static void epd_gfx_cn_glyph(int16_t x, int16_t y, const uint8_t *glyph,
     }
 }
 
+/**
+ * @brief 画 UTF-8 字符串：ASCII 用 5x7，汉字用内置 16x16 子集。
+ *
+ * 子集里没有的汉字画 '?'。返回整串的推进宽度（像素），便于居中排版。
+ */
 int16_t epd_gfx_utf8_string(int16_t x, int16_t y, const char *text,
                             uint8_t color, uint8_t bg, uint8_t scale)
 {
@@ -347,6 +435,9 @@ int16_t epd_gfx_utf8_string(int16_t x, int16_t y, const char *text,
     return (int16_t)(cursor_x - x);
 }
 
+/**
+ * @brief 计算 UTF-8 字符串的绘制宽度（像素），不画。
+ */
 int16_t epd_gfx_utf8_width(const char *text, uint8_t scale)
 {
     int16_t width = 0;
@@ -365,33 +456,51 @@ int16_t epd_gfx_utf8_width(const char *text, uint8_t scale)
     return width;
 }
 
+/**
+ * @brief framebuffer 自上次刷新以来是否变化过。
+ */
 uint8_t epd_gfx_dirty(void)
 {
     return s_dirty;
 }
 
+/**
+ * @brief 强制下一次 flush 执行（例如诊断命令直接改过面板 RAM）。
+ */
 void epd_gfx_invalidate(void)
 {
     s_dirty = 1U;
 }
 
+/**
+ * @brief 仅清除脏标记（调用方已经通过局部刷新推过画面）。
+ */
 void epd_gfx_mark_flushed(void)
 {
     s_dirty = 0U;
 }
 
+/**
+ * @brief 整屏刷新：把 framebuffer 写进面板并清除脏标记（阻塞约 6.2 s）。
+ */
 void epd_gfx_flush(void)
 {
     epd_display(s_framebuffer);
     s_dirty = 0U;
 }
 
+/**
+ * @brief 局部刷新（HS 档使用局部 LUT，约 0.52 s/帧）。
+ */
 void epd_gfx_flush_partial(void)
 {
     epd_display_partial(s_framebuffer);
     s_dirty = 0U;
 }
 
+/**
+ * @brief 写两遍 RAM bank 并整屏刷新，建立局部刷新基准。
+ */
 void epd_gfx_flush_base(void)
 {
     epd_display_partial_base(s_framebuffer);

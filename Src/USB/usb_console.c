@@ -1,3 +1,17 @@
+/**
+ * @file  usb_console.c
+ * @brief USB CDC 虚拟串口命令行：图文显示接口与调测入口。
+ *
+ * 协议：ASCII 文本，命令以 CR/LF 结尾，每条命令回一段以 "EPD> " 结尾的
+ * 应答（分帧标记不能出现在应答正文里）。完整说明见 Doc/串口显示协议.md。
+ *
+ * 命令分两级：
+ * - 默认编译：绘图、图像上传、时钟、极性、旋转等应用命令；
+ * - EPD_CONSOLE_DIAG=1 才编译：原始寄存器读写、profile 切换等调测命令。
+ *
+ * 绘图命令只改 framebuffer，flush/end 才真正刷屏（约 6.2 s）；时钟运行时
+ * 收到任何绘图/刷新命令会自动停表，避免两方争用屏幕。
+ */
 #include "usb_console.h"
 
 #include <stdarg.h>
@@ -23,12 +37,18 @@ extern USBD_HandleTypeDef hUsbDeviceFS;
 static char s_tx_buffer[384];
 static uint8_t s_greeted;
 
-/* Last image upload geometry, kept for the "end" response. */
+/* 最近一次图像上传的几何参数，供 "end" 的应答使用。 */
 static int16_t s_up_x;
 static int16_t s_up_y;
 static int16_t s_up_w;
 static int16_t s_up_h;
 
+/**
+ * @brief 格式化输出到 CDC 虚拟串口。
+ *
+ * USB 未枚举完成或没有发送缓冲时直接丢弃并返回负值——控制台输出
+ * 不能阻塞主循环，也不能在这里等待。
+ */
 int usb_printf(const char *fmt, ...)
 {
     va_list ap;
@@ -62,11 +82,17 @@ int usb_printf(const char *fmt, ...)
     return (CDC_Transmit_FS((uint8_t *)s_tx_buffer, (uint16_t)len) == USBD_OK) ? len : -3;
 }
 
+/**
+ * @brief 启动 USB Device（CDC 虚拟串口）。
+ */
 void usb_console_init(void)
 {
     MX_USB_Device_Init();
 }
 
+/**
+ * @brief 主循环轮询：首次枚举完成后打印横幅，并处理接收队列。
+ */
 void usb_console_poll(void)
 {
     if (!s_greeted && hUsbDeviceFS.dev_state == USBD_STATE_CONFIGURED) {
@@ -77,6 +103,9 @@ void usb_console_poll(void)
     CDC_Process();
 }
 
+/**
+ * @brief 打印命令帮助（调测命令只在 EPD_CONSOLE_DIAG 构建中出现）。
+ */
 static void cmd_help(void)
 {
     usb_printf("help | ?                 Show this help\r\n");
@@ -95,7 +124,7 @@ static void cmd_help(void)
     usb_printf("pbase                    Write both RAM banks + full refresh (baseline)\r\n");
     usb_printf("pflush                   Partial refresh against that baseline\r\n");
     usb_printf("inv <0|1>                Panel polarity: complement image bytes\r\n");
-    usb_printf("clock [HH:MM]            Clock page, refreshes when the minute changes\r\n");
+    usb_printf("clock [HH:MM]            Clock page, 1 Hz partial refresh\r\n");
     usb_printf("clock stop               Stop the clock\r\n");
     usb_printf("rot <0|90|180|270>       Logical rotation\r\n");
     usb_printf("led <0|1>                PC6 LED\r\n");
@@ -121,6 +150,9 @@ static void cmd_help(void)
 #endif
 }
 
+/**
+ * @brief 当前 profile 的可读名称（status 输出用）。
+ */
 static const char *panel_name(void)
 {
     switch (epd_panel()) {
@@ -142,6 +174,9 @@ static const char *panel_name(void)
     }
 }
 
+/**
+ * @brief 打印面板/旋转/BUSY/framebuffer/图像上传/时钟状态。
+ */
 static void cmd_status(void)
 {
     usb_printf("EPD %u x %u (logical %u x %u), rot=%u, %s\r\n",
@@ -184,6 +219,13 @@ static void cmd_status(void)
 #endif
 }
 
+/**
+ * @brief 把 display_flush*() 的返回值统一打印成一行应答。
+ *
+ * "no change, refresh skipped" 表示 framebuffer 没变、没有付波形代价；
+ * "refreshed in N ms" 的 N 量级也能帮助判断刷新是否真的发生
+ * （全刷约 6200 ms，异常时只有几百毫秒）。
+ */
 static void print_refresh_result(display_status_t status, uint32_t elapsed_ms)
 {
     if (status == DISPLAY_OK) {
@@ -195,6 +237,9 @@ static void print_refresh_result(display_status_t status, uint32_t elapsed_ms)
     }
 }
 
+/**
+ * @brief text 命令：在 framebuffer 上写 UTF-8 文字（不刷新）。
+ */
 static void cmd_text(char *args)
 {
     int x;
@@ -216,6 +261,9 @@ static void cmd_text(char *args)
     usb_printf("OK: text queued, send 'flush'\r\n");
 }
 
+/**
+ * @brief rect 命令：画矩形（可选实心，不刷新）。
+ */
 static void cmd_rect(char *args)
 {
     int x;
@@ -239,8 +287,14 @@ static void cmd_rect(char *args)
     usb_printf("OK: rect queued, send 'flush'\r\n");
 }
 
-/* Parse contiguous or space-separated hex byte pairs.  Returns the byte count,
- * or -1 on a malformed string. */
+/**
+ * @brief 解析十六进制字节串（可连续，也可用空格分隔）。
+ *
+ * @param text 输入文本，如 "FF00AA" 或 "FF 00 AA"
+ * @param out  输出缓冲
+ * @param max  最多解析的字节数
+ * @return 字节数；格式错误返回 -1
+ */
 static int parse_hex_bytes(const char *text, uint8_t *out, uint32_t max)
 {
     uint32_t count = 0U;
@@ -279,6 +333,11 @@ static int parse_hex_bytes(const char *text, uint8_t *out, uint32_t max)
     return (have_high != 0U) ? -1 : (int)count;
 }
 
+/**
+ * @brief img 命令：声明一幅 1bpp 图像的几何参数，进入接收状态。
+ *
+ * 应答 READY 里给出总字节数与每行 stride，上位机据此分批发送 data。
+ */
 static void cmd_img(char *args)
 {
     int x;
@@ -312,6 +371,11 @@ static void cmd_img(char *args)
                w, h, x, y);
 }
 
+/**
+ * @brief data 命令：追加一段十六进制图像载荷。
+ *
+ * 每行最多 64 字节；上位机按 ACK 窗口批量发送以掩盖 COM 往返延迟。
+ */
 static void cmd_data(char *args)
 {
     uint8_t bytes[64];
@@ -343,6 +407,9 @@ static void cmd_data(char *args)
                (unsigned long)display_image_total());
 }
 
+/**
+ * @brief end 命令：校验载荷完整性，刷屏并回 CRC-32 供主机比对。
+ */
 static void cmd_end(void)
 {
     display_status_t status = display_image_end();
@@ -366,6 +433,9 @@ static void cmd_end(void)
     }
 }
 
+/**
+ * @brief 整屏刷新；framebuffer 无变化时固件会直接跳过。
+ */
 static void cmd_flush(void)
 {
     uint32_t elapsed_ms = 0U;
@@ -527,6 +597,15 @@ static void cmd_set_profile(epd_panel_t panel)
 
 #endif /* EPD_CONSOLE_DIAG */
 
+/**
+ * @brief 串口接收一行的总入口（由 usbd_cdc_if.c 在收满一行后调用）。
+ *
+ * 负责切分命令与参数、在绘图命令前停表，然后分发到具体处理函数。
+ * 本函数在 USB 接收回调的上下文里同步执行；刷屏命令会在这里阻塞 6 s。
+ *
+ * @param line 不含 CR/LF 的命令行
+ * @param len  字节数
+ */
 void CDC_Receive_Line(const char *line, uint32_t len)
 {
     char buffer[192];
@@ -559,8 +638,7 @@ void CDC_Receive_Line(const char *line, uint32_t len)
         }
     }
 
-    /* Any drawing or refresh command takes over the screen: stop the clock so
-     * its one-second partial updates do not overwrite the new content. */
+    /* 任何绘图/刷新命令都接管屏幕：先停表，避免时钟的分钟刷新覆盖新内容。 */
     if (clock_running() &&
         (strcmp(cmd, "demo") == 0 || strcmp(cmd, "clear") == 0 ||
          strcmp(cmd, "text") == 0 || strcmp(cmd, "rect") == 0 ||
@@ -587,7 +665,7 @@ void CDC_Receive_Line(const char *line, uint32_t len)
             } else {
                 usb_printf("building clock page...\r\n");
                 clock_start(hh, mm, ss);
-                usb_printf("OK: clock running, full refresh on each new minute\r\n");
+                usb_printf("OK: clock running, 1 Hz partial refresh (full refresh every 10 min)\r\n");
             }
         }
     } else if (strcmp(cmd, "status") == 0) {

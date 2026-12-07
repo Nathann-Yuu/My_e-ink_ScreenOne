@@ -1,30 +1,56 @@
+/**
+ * @file  bsp_system.c
+ * @brief 系统时基与时钟树配置。
+ *
+ * 目标配置：HSE 8 MHz -> PLL -> SYSCLK 170 MHz；USB 单独用 HSI48。
+ * 板上没有 8 MHz 晶振时自动退回 HSI16，保证固件在别的板子上也能跑。
+ * bsp_millis()/bsp_delay_ms() 基于 SysTick（HAL tick），是所有超时与
+ * 计时逻辑的时间基准。
+ */
 #include "bsp_system.h"
 
 #include "stm32g4xx_hal.h"
 
 static void bsp_clock_config(void);
 
+/**
+ * @brief 初始化 HAL、时钟树和 DWT 周期计数器。
+ *
+ * DWT 用于 bsp_delay_us() 的短延时（SPI 时序、复位脉冲等），
+ * 精度高于毫秒时基。
+ */
 void bsp_system_init(void)
 {
     HAL_Init();
     bsp_clock_config();
 
-    /* Cycle counter for short, precise delays. */
+    /* 使能 DWT 周期计数器，供微秒级延时使用 */
     CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
     DWT->CYCCNT = 0U;
     DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
 }
 
+/**
+ * @brief 返回上电以来的毫秒数（SysTick 累加，约 49 天回绕）。
+ */
 uint32_t bsp_millis(void)
 {
     return HAL_GetTick();
 }
 
+/**
+ * @brief 毫秒级阻塞延时，依赖 SysTick 中断，不能在关中断时使用。
+ */
 void bsp_delay_ms(uint32_t ms)
 {
     HAL_Delay(ms);
 }
 
+/**
+ * @brief 微秒级忙等延时，基于 DWT 周期计数器，可在关中断时使用。
+ *
+ * @param us 延时微秒数；参数过大时乘法可能溢出，调用方保持在毫秒级以内。
+ */
 void bsp_delay_us(uint32_t us)
 {
     uint32_t cycles = us * (SystemCoreClock / 1000000U);
@@ -34,6 +60,13 @@ void bsp_delay_us(uint32_t us)
     }
 }
 
+/**
+ * @brief 配置 HSE + PLL（170 MHz）与 USB 48 MHz 时钟源。
+ *
+ * PLL 参数：8 MHz / 2 * 85 / 2 = 170 MHz；Flash 4 等待周期。
+ * HSE 启动失败时改用 HSI16：16 MHz / 4 * 85 / 2 = 170 MHz。
+ * 任一步失败都进入 Error_Handler()，不会带着错误时钟继续跑。
+ */
 static void bsp_clock_config(void)
 {
     RCC_OscInitTypeDef osc = {0};
@@ -54,7 +87,7 @@ static void bsp_clock_config(void)
     osc.PLL.PLLR = RCC_PLLR_DIV2;
 
     if (HAL_RCC_OscConfig(&osc) != HAL_OK) {
-        /* Board without an 8 MHz crystal: fall back to HSI16. */
+        /* 板上没有 8 MHz 晶振：退回 HSI16，PLL 输入改为 4 MHz */
         osc.HSEState = RCC_HSE_OFF;
         osc.OscillatorType = RCC_OSCILLATORTYPE_HSI | RCC_OSCILLATORTYPE_HSI48;
         osc.HSIState = RCC_HSI_ON;
@@ -67,6 +100,7 @@ static void bsp_clock_config(void)
         }
     }
 
+    /* USB 时钟固定 48 MHz，与系统时钟无关 */
     periph.PeriphClockSelection = RCC_PERIPHCLK_USB;
     periph.UsbClockSelection = RCC_USBCLKSOURCE_HSI48;
     if (HAL_RCCEx_PeriphCLKConfig(&periph) != HAL_OK) {
