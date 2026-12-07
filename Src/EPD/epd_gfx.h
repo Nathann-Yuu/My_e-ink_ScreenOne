@@ -33,6 +33,13 @@ void epd_gfx_bitmap(int16_t x, int16_t y, int16_t width, int16_t height, const u
 void epd_gfx_char(int16_t x, int16_t y, char ch, uint8_t color, uint8_t bg, uint8_t scale);
 void epd_gfx_string(int16_t x, int16_t y, const char *text, uint8_t color, uint8_t bg, uint8_t scale);
 
+/* UTF-8 text: ASCII uses the 5x7 font, other codepoints use the 16x16 Chinese
+ * subset baked in by Tools/mkfont.py (unknown characters render as '?').
+ * Returns the advance width in pixels. */
+int16_t epd_gfx_utf8_string(int16_t x, int16_t y, const char *text,
+                            uint8_t color, uint8_t bg, uint8_t scale);
+int16_t epd_gfx_utf8_width(const char *text, uint8_t scale);
+
 void epd_gfx_flush(void);
 void epd_gfx_flush_partial(void);
 void epd_gfx_flush_base(void);
@@ -43,5 +50,9 @@ uint8_t epd_gfx_dirty(void);
 /* Force the next flush to run, e.g. after a diagnostic wrote panel RAM
  * behind the framebuffer's back. */
 void epd_gfx_invalidate(void);
+
+/* Clear the dirty flag without refreshing (the caller already pushed the
+ * framebuffer through a partial-update path). */
+void epd_gfx_mark_flushed(void);
 
 #endif /* EPD_GFX_H */

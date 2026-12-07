@@ -2,6 +2,7 @@
 
 #include <string.h>
 
+#include "epd_cnfont.h"
 #include "epd_font.h"
 
 #define EPD_GFX_CELL_WIDTH 6U
@@ -257,6 +258,113 @@ void epd_gfx_string(int16_t x, int16_t y, const char *text, uint8_t color, uint8
     }
 }
 
+/* Decode one UTF-8 sequence and advance *text.  Returns U+FFFD on bad input. */
+static uint32_t utf8_next(const char **text)
+{
+    const uint8_t *s = (const uint8_t *)*text;
+    uint32_t cp;
+    uint8_t extra;
+
+    if (s[0] < 0x80U) {
+        *text += 1;
+        return s[0];
+    }
+    if ((s[0] & 0xE0U) == 0xC0U) {
+        cp = (uint32_t)(s[0] & 0x1FU);
+        extra = 1U;
+    } else if ((s[0] & 0xF0U) == 0xE0U) {
+        cp = (uint32_t)(s[0] & 0x0FU);
+        extra = 2U;
+    } else if ((s[0] & 0xF8U) == 0xF0U) {
+        cp = (uint32_t)(s[0] & 0x07U);
+        extra = 3U;
+    } else {
+        *text += 1;
+        return 0xFFFDU;
+    }
+
+    for (uint8_t i = 1U; i <= extra; i++) {
+        if (s[i] == 0U || (s[i] & 0xC0U) != 0x80U) {
+            *text += i;
+            return 0xFFFDU;
+        }
+        cp = (cp << 6) | (uint32_t)(s[i] & 0x3FU);
+    }
+
+    *text += (1U + extra);
+    return cp;
+}
+
+static void epd_gfx_cn_glyph(int16_t x, int16_t y, const uint8_t *glyph,
+                             uint8_t color, uint8_t bg, uint8_t scale)
+{
+    for (uint8_t row = 0U; row < EPD_CNFONT_HEIGHT; row++) {
+        for (uint8_t col = 0U; col < EPD_CNFONT_WIDTH; col++) {
+            uint8_t bits = glyph[(uint16_t)row * EPD_CNFONT_STRIDE + (col >> 3)];
+            uint8_t ink = (uint8_t)(bits & (uint8_t)(0x80U >> (col & 0x07)));
+            int16_t px = (int16_t)(x + (int16_t)col * scale);
+            int16_t py = (int16_t)(y + (int16_t)row * scale);
+
+            if (ink != 0U) {
+                epd_gfx_fill_rect(px, py, scale, scale, color);
+            } else if (bg != EPD_GFX_TRANSPARENT) {
+                epd_gfx_fill_rect(px, py, scale, scale, bg);
+            }
+        }
+    }
+}
+
+int16_t epd_gfx_utf8_string(int16_t x, int16_t y, const char *text,
+                            uint8_t color, uint8_t bg, uint8_t scale)
+{
+    int16_t cursor_x = x;
+
+    if (scale == 0U || text == NULL) {
+        return 0;
+    }
+
+    while (*text != '\0') {
+        uint32_t cp = utf8_next(&text);
+
+        if (cp == '\n') {
+            /* Single-line API: treat a newline as a space-width gap. */
+            cursor_x = (int16_t)(cursor_x + EPD_GFX_CELL_WIDTH * scale);
+        } else if (cp < 0x80U) {
+            epd_gfx_char(cursor_x, y, (char)cp, color, bg, scale);
+            cursor_x = (int16_t)(cursor_x + EPD_GFX_CELL_WIDTH * scale);
+        } else {
+            const uint8_t *glyph = epd_cnfont_lookup(cp);
+
+            if (glyph != NULL) {
+                epd_gfx_cn_glyph(cursor_x, y, glyph, color, bg, scale);
+            } else {
+                epd_gfx_char(cursor_x, y, '?', color, bg, scale);
+            }
+            cursor_x = (int16_t)(cursor_x + EPD_CNFONT_WIDTH * scale);
+        }
+    }
+
+    return (int16_t)(cursor_x - x);
+}
+
+int16_t epd_gfx_utf8_width(const char *text, uint8_t scale)
+{
+    int16_t width = 0;
+    const char *p = text;
+
+    if (text == NULL || scale == 0U) {
+        return 0;
+    }
+
+    while (*p != '\0') {
+        uint32_t cp = utf8_next(&p);
+
+        width = (int16_t)(width + ((cp < 0x80U) ? EPD_GFX_CELL_WIDTH : EPD_CNFONT_WIDTH) * scale);
+    }
+
+    return width;
+}
+
 uint8_t epd_gfx_dirty(void)
 {
     return s_dirty;
@@ -265,6 +373,11 @@ uint8_t epd_gfx_dirty(void)
 void epd_gfx_invalidate(void)
 {
     s_dirty = 1U;
+}
+
+void epd_gfx_mark_flushed(void)
+{
+    s_dirty = 0U;
 }
 
 void epd_gfx_flush(void)

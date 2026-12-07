@@ -42,6 +42,10 @@ void epd_display(const uint8_t *image);
  * 0x22 update code. Diagnostic for controllers that display the other bank. */
 void epd_display_dual(const uint8_t *image, uint8_t update_sequence);
 void epd_display_partial(const uint8_t *image);
+/* Partial update with an explicit reference frame: `previous` is what the
+ * panel currently shows, `image` is what it should show.  Needed because the
+ * second RAM bank cannot be read back; see display_flush_partial(). */
+void epd_display_partial_pair(const uint8_t *image, const uint8_t *previous);
 void epd_display_partial_base(const uint8_t *image);
 void epd_sleep(void);
 

@@ -9,6 +9,7 @@
 #include "bsp_epd_port.h"
 #include "bsp_led.h"
 #include "bsp_system.h"
+#include "clock.h"
 #include "display.h"
 #include "epd.h"
 #include "epd_gfx.h"
@@ -82,7 +83,7 @@ static void cmd_help(void)
     usb_printf("status                   Panel, rotation, BUSY, framebuffer state\r\n");
     usb_printf("demo                     Draw the boot demo and refresh\r\n");
     usb_printf("clear [b|w]              Fill the framebuffer black or white\r\n");
-    usb_printf("text <x> <y> <size> <s>  Draw ASCII text (size 1..8)\r\n");
+    usb_printf("text <x> <y> <size> <s>  Draw text, ASCII + baked Chinese (size 1..8)\r\n");
     usb_printf("rect <x> <y> <w> <h> [f] Draw a rectangle (f=1 filled)\r\n");
     usb_printf("img <x> <y> <w> <h> [fg] [bg]\r\n");
     usb_printf("                         Start a 1-bpp image upload\r\n");
@@ -90,6 +91,10 @@ static void cmd_help(void)
     usb_printf("end                      Finish the upload and refresh\r\n");
     usb_printf("abort                    Discard the upload in progress\r\n");
     usb_printf("flush                    Send the framebuffer to the panel\r\n");
+    usb_printf("pbase                    Write both RAM banks + full refresh (baseline)\r\n");
+    usb_printf("pflush                   Partial refresh against that baseline\r\n");
+    usb_printf("clock [HH:MM:SS]         Clock page, seconds via partial refresh\r\n");
+    usb_printf("clock stop               Stop the clock\r\n");
     usb_printf("rot <0|90|180|270>       Logical rotation\r\n");
     usb_printf("led <0|1>                PC6 LED\r\n");
     usb_printf("reboot                   Reset the MCU\r\n");
@@ -540,8 +545,36 @@ void CDC_Receive_Line(const char *line, uint32_t len)
         }
     }
 
+    /* Any drawing or refresh command takes over the screen: stop the clock so
+     * its one-second partial updates do not overwrite the new content. */
+    if (clock_running() &&
+        (strcmp(cmd, "demo") == 0 || strcmp(cmd, "clear") == 0 ||
+         strcmp(cmd, "text") == 0 || strcmp(cmd, "rect") == 0 ||
+         strcmp(cmd, "img") == 0 || strcmp(cmd, "data") == 0 ||
+         strcmp(cmd, "end") == 0 || strcmp(cmd, "flush") == 0 ||
+         strcmp(cmd, "pbase") == 0 || strcmp(cmd, "pflush") == 0)) {
+        clock_stop();
+    }
+
     if (strcmp(cmd, "help") == 0 || strcmp(cmd, "?") == 0) {
         cmd_help();
+    } else if (strcmp(cmd, "clock") == 0) {
+        if (strcmp(args, "stop") == 0) {
+            clock_stop();
+            usb_printf("OK: clock stopped\r\n");
+        } else {
+            int hh = 0;
+            int mm = 0;
+            int ss = 0;
+
+            if (*args != '\0' && sscanf(args, "%d:%d:%d", &hh, &mm, &ss) != 3) {
+                usb_printf("ERR: usage clock [HH:MM:SS] | clock stop\r\n");
+            } else {
+                usb_printf("building clock page (full baseline)...\r\n");
+                clock_start(hh, mm, ss);
+                usb_printf("OK: clock running, partial refresh every second\r\n");
+            }
+        }
     } else if (strcmp(cmd, "status") == 0) {
         cmd_status();
     } else if (strcmp(cmd, "demo") == 0) {
@@ -579,6 +612,17 @@ void CDC_Receive_Line(const char *line, uint32_t len)
         usb_printf("OK: upload aborted\r\n");
     } else if (strcmp(cmd, "flush") == 0) {
         cmd_flush();
+    } else if (strcmp(cmd, "pbase") == 0) {
+        uint32_t elapsed_ms = 0U;
+
+        (void)display_baseline(&elapsed_ms);
+        usb_printf("OK: baseline written, refreshed in %lu ms\r\n",
+                   (unsigned long)elapsed_ms);
+    } else if (strcmp(cmd, "pflush") == 0) {
+        uint32_t elapsed_ms = 0U;
+        display_status_t status = display_flush_partial(&elapsed_ms);
+
+        print_refresh_result(status, elapsed_ms);
     } else if (strcmp(cmd, "rot") == 0) {
         int rotation = atoi(args);
         if (rotation == 0 || rotation == 90 || rotation == 180 || rotation == 270) {

@@ -19,6 +19,7 @@ typedef enum {
     DISPLAY_ERR_STATE,     /* image command outside an active transfer        */
     DISPLAY_ERR_OVERFLOW,  /* more payload bytes than the transfer announced  */
     DISPLAY_ERR_INCOMPLETE,/* 'end' before all payload bytes arrived          */
+    DISPLAY_ERR_NO_BASELINE,/* partial refresh before display_baseline()      */
 } display_status_t;
 
 const char *display_status_str(display_status_t status);
@@ -52,6 +53,16 @@ uint32_t display_image_crc(void);   /* CRC-32 of what has arrived so far */
 /* Push the framebuffer to the panel.  Returns DISPLAY_UNCHANGED and skips the
  * ~6 s refresh when nothing has changed since the last flush. */
 display_status_t display_flush(uint32_t *elapsed_ms);
+
+/* Partial-refresh path for the seconds-style updates.
+ *
+ * display_baseline() writes the current frame to both controller RAM banks and
+ * runs one full update: that is the reference image.  Every later
+ * display_flush_partial() only writes the new frame and lets the controller
+ * drive the pixels that differ.  Call display_baseline() after any full
+ * refresh if partial updates look wrong. */
+display_status_t display_baseline(uint32_t *elapsed_ms);
+display_status_t display_flush_partial(uint32_t *elapsed_ms);
 
 uint8_t display_dirty(void);
 

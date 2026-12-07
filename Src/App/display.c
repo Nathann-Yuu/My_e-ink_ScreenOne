@@ -27,6 +27,12 @@ typedef struct {
 
 static display_image_t s_img;
 
+/* What the panel currently shows, written to the controller's reference bank
+ * before each partial update.  The controller cannot be read back, so this
+ * shadow copy is the only way to do deterministic partial refreshes. */
+static uint8_t s_prev[EPD_BUFFER_SIZE];
+static uint8_t s_prev_valid;
+
 const char *display_status_str(display_status_t status)
 {
     switch (status) {
@@ -42,6 +48,8 @@ const char *display_status_str(display_status_t status)
         return "payload overflow";
     case DISPLAY_ERR_INCOMPLETE:
         return "payload incomplete";
+    case DISPLAY_ERR_NO_BASELINE:
+        return "no partial baseline, run pbase first";
     default:
         return "error";
     }
@@ -79,7 +87,7 @@ display_status_t display_text(int16_t x, int16_t y, uint8_t scale, const char *t
         return DISPLAY_ERR_PARAM;
     }
 
-    epd_gfx_string(x, y, text, EPD_COLOR_BLACK, EPD_GFX_TRANSPARENT, scale);
+    epd_gfx_utf8_string(x, y, text, EPD_COLOR_BLACK, EPD_GFX_TRANSPARENT, scale);
     return DISPLAY_OK;
 }
 
@@ -229,6 +237,44 @@ display_status_t display_flush(uint32_t *elapsed_ms)
 
     start = bsp_millis();
     epd_gfx_flush();
+    s_prev_valid = 0U; /* 0x26 is not written by a full update */
+    if (elapsed_ms != NULL) {
+        *elapsed_ms = bsp_millis() - start;
+    }
+    return DISPLAY_OK;
+}
+
+display_status_t display_baseline(uint32_t *elapsed_ms)
+{
+    uint32_t start = bsp_millis();
+
+    epd_gfx_flush_base();
+    memcpy(s_prev, epd_gfx_framebuffer(), EPD_BUFFER_SIZE);
+    s_prev_valid = 1U;
+    if (elapsed_ms != NULL) {
+        *elapsed_ms = bsp_millis() - start;
+    }
+    return DISPLAY_OK;
+}
+
+display_status_t display_flush_partial(uint32_t *elapsed_ms)
+{
+    uint32_t start;
+
+    if (s_prev_valid == 0U) {
+        return DISPLAY_ERR_NO_BASELINE;
+    }
+    if (epd_gfx_dirty() == 0U) {
+        if (elapsed_ms != NULL) {
+            *elapsed_ms = 0U;
+        }
+        return DISPLAY_UNCHANGED;
+    }
+
+    start = bsp_millis();
+    epd_display_partial_pair(epd_gfx_framebuffer(), s_prev);
+    memcpy(s_prev, epd_gfx_framebuffer(), EPD_BUFFER_SIZE);
+    epd_gfx_mark_flushed();
     if (elapsed_ms != NULL) {
         *elapsed_ms = bsp_millis() - start;
     }

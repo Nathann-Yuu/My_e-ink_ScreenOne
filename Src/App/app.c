@@ -4,6 +4,7 @@
 
 #include "bsp_led.h"
 #include "bsp_system.h"
+#include "clock.h"
 #include "display.h"
 #include "epd.h"
 #include "epd_gfx.h"
@@ -42,4 +43,5 @@ void app_run(void)
 
 void app_poll(void)
 {
+    clock_poll();
 }

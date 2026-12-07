@@ -435,8 +435,9 @@ static void epd_hs_window(void)
     epd_write_byte(0x00);
 }
 
-/* The reference driver re-points the cursor before every row, so mirror it. */
-static void epd_hs_write_ram(const uint8_t *image)
+/* Write one full frame into a RAM bank (0x24 = new image, 0x26 = reference).
+ * The reference driver re-points the cursor before every row, so mirror it. */
+static void epd_hs_write_bank(uint8_t bank_cmd, const uint8_t *image)
 {
     epd_hs_window();
     for (uint32_t y = 0U; y < EPD_PANEL_HEIGHT; y++) {
@@ -445,9 +446,31 @@ static void epd_hs_write_ram(const uint8_t *image)
         epd_write_cmd(0x4F);
         epd_write_byte((uint8_t)(y & 0xFFU));
         epd_write_byte((uint8_t)(y >> 8));
-        epd_write_cmd(0x24);
+        epd_write_cmd(bank_cmd);
         epd_write_image(&image[y * EPD_BUFFER_WIDTH], EPD_BUFFER_WIDTH);
     }
+}
+
+static void epd_hs_write_ram(const uint8_t *image)
+{
+    epd_hs_write_bank(0x24U, image);
+}
+
+/* Set after a partial update.  The controller stays in partial mode and
+ * ignores 0x22=0xC7 until it is reset and re-initialised, so a full refresh
+ * must leave partial mode first. */
+static uint8_t s_hs_partial_active;
+
+static void epd_hs_enter_full(void)
+{
+    if (s_hs_partial_active == 0U) {
+        return;
+    }
+
+    bsp_epd_port_init();
+    bsp_epd_port_reset();
+    epd_init_hs();
+    s_hs_partial_active = 0U;
 }
 
 static void epd_hs_refresh(void)
@@ -458,6 +481,19 @@ static void epd_hs_refresh(void)
     epd_write_cmd(0xFF);
     epd_wait_busy();
     bsp_delay_ms(100U);
+}
+
+/* Partial update: 0x24 carries the new frame, 0x26 the reference written by
+ * epd_display_partial_base().  The controller drives only the pixels that
+ * differ, which is what makes a seconds display possible. */
+static void epd_hs_partial_refresh(void)
+{
+    epd_write_cmd(0x22);
+    epd_write_byte(0xFF);
+    epd_write_cmd(0x20);
+    epd_wait_busy();
+    s_hs_partial_active = 1U;
+    bsp_delay_ms(50U);
 }
 
 /* HanshowClock: window, cursor at the window end (X counts down), one burst. */
@@ -622,6 +658,7 @@ void epd_init(epd_refresh_mode_t mode)
 {
     bsp_epd_port_init();
     bsp_epd_port_reset();
+    s_hs_partial_active = 0U;
 
     switch (s_panel) {
     case EPD_PANEL_V4:
@@ -677,6 +714,7 @@ void epd_clear(uint8_t color)
     }
 
     if (s_panel == EPD_PANEL_HS) {
+        epd_hs_enter_full();
         epd_hs_window();
         for (uint32_t y = 0U; y < EPD_PANEL_HEIGHT; y++) {
             epd_write_cmd(0x4E);
@@ -717,6 +755,7 @@ void epd_display(const uint8_t *image)
     }
 
     if (s_panel == EPD_PANEL_HS) {
+        epd_hs_enter_full();
         epd_hs_write_ram(image);
         epd_hs_refresh();
         return;
@@ -756,8 +795,14 @@ void epd_display_dual(const uint8_t *image, uint8_t update_sequence)
 
 void epd_display_partial(const uint8_t *image)
 {
+    if (s_panel == EPD_PANEL_HS) {
+        epd_hs_write_ram(image);
+        epd_hs_partial_refresh();
+        return;
+    }
+
     if (s_panel == EPD_PANEL_V1 || s_panel == EPD_PANEL_B73 ||
-        s_panel == EPD_PANEL_HS || s_panel == EPD_PANEL_HC) {
+        s_panel == EPD_PANEL_HC) {
         epd_display(image);
         return;
     }
@@ -773,8 +818,33 @@ void epd_display_partial(const uint8_t *image)
     epd_set_update_sequence(s_panel == EPD_PANEL_V4 ? 0xFFU : 0x0FU);
 }
 
+void epd_display_partial_pair(const uint8_t *image, const uint8_t *previous)
+{
+    if (s_panel == EPD_PANEL_HS) {
+        /* 0x24 = new frame, 0x26 = what the panel shows now.  Writing both
+         * makes the comparison deterministic instead of relying on the
+         * controller copying 0x24 into 0x26 after each update. */
+        epd_hs_write_bank(0x24U, image);
+        epd_hs_write_bank(0x26U, previous);
+        epd_hs_partial_refresh();
+        return;
+    }
+
+    epd_display_partial(image);
+}
+
 void epd_display_partial_base(const uint8_t *image)
 {
+    if (s_panel == EPD_PANEL_HS) {
+        /* Both banks must hold the same frame: 0x26 is the reference the
+         * partial waveform compares against. */
+        epd_hs_enter_full();
+        epd_hs_write_bank(0x24U, image);
+        epd_hs_write_bank(0x26U, image);
+        epd_hs_refresh();
+        return;
+    }
+
     if (s_panel != EPD_PANEL_V2) {
         epd_display(image);
         return;
