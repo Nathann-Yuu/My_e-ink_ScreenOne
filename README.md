@@ -165,6 +165,10 @@ python Tools/epd_send.py -p COM7 image logo.pbm --no-fit --x 20 --y 20
 
 依赖 `pyserial`；PNG/JPG/BMP 还需要 `pillow`，纯 1bpp PBM（P4）不需要。
 
+也可以用任意串口助手按 `img` → `data` → `end` 协议发送，但需要自己在电脑上
+把图片转成 1bpp 数据；字节格式、命令示例和流控约束见
+[Doc/串口显示协议.md](Doc/串口显示协议.md) §3 与 §3.1。
+
 常用参数：`--threshold`（默认 128）、`--dither`（Floyd–Steinberg）、
 `--invert`（深底浅字时用）、`--x/--y/--width/--height`。
 发图默认先把整页清成图像背景色，所以屏幕上只留这张图；需要叠加到
