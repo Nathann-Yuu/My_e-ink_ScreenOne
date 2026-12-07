@@ -1,7 +1,5 @@
 # My_e-ink_ScreenOne
 
-<img src="Tools/logo-07.png" alt="TERAPARK 太景科技" width="420">
-
 汉朔 2.13 英寸墨水屏价签驱动，运行在 STM32G431CBU6 上。
 通过 USB 虚拟串口接收文字、图像和时钟指令，支持**秒级局部刷新**。
 
@@ -70,8 +68,7 @@ Src/
 
 Tools/
 ├── epd_send.py                  上位机：发送文字 / 图像 / 命令
-├── mkfont.py                    生成中文字库子集
-└── logo-07.png                  TERAPARK 标志
+└── mkfont.py                    生成中文字库子集
 
 Doc/
 ├── 串口显示协议.md              命令、图像格式、上位机工具说明
