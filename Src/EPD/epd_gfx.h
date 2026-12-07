@@ -37,4 +37,11 @@ void epd_gfx_flush(void);
 void epd_gfx_flush_partial(void);
 void epd_gfx_flush_base(void);
 
+/* 1 when the framebuffer has changed since the last flush. */
+uint8_t epd_gfx_dirty(void);
+
+/* Force the next flush to run, e.g. after a diagnostic wrote panel RAM
+ * behind the framebuffer's back. */
+void epd_gfx_invalidate(void);
+
 #endif /* EPD_GFX_H */

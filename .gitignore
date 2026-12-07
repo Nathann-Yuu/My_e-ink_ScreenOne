@@ -14,6 +14,10 @@
 *.ept
 *.eide-template
 
+# python caches (Tools/)
+__pycache__/
+*.pyc
+
 # 第三方参考资料（PDF / zip / 他人工程，约 43 MB，不纳入版本管理）
 /参考资料/
 

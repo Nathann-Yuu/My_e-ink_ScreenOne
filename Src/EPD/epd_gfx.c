@@ -9,6 +9,9 @@
 
 static uint8_t s_framebuffer[EPD_BUFFER_SIZE];
 static epd_rotation_t s_rotation = EPD_ROT_90;
+/* Set whenever a pixel actually changes; cleared by a flush.  Lets the display
+ * layer skip the ~6 s waveform when the host re-sends identical content. */
+static uint8_t s_dirty = 1U;
 
 static void epd_gfx_to_native(int16_t x, int16_t y, int16_t *nx, int16_t *ny)
 {
@@ -72,7 +75,15 @@ uint8_t *epd_gfx_framebuffer(void)
 
 void epd_gfx_clear(uint8_t color)
 {
-    memset(s_framebuffer, (color == EPD_COLOR_BLACK) ? 0x00 : 0xFF, sizeof(s_framebuffer));
+    uint8_t value = (color == EPD_COLOR_BLACK) ? 0x00U : 0xFFU;
+
+    for (uint32_t i = 0U; i < sizeof(s_framebuffer); i++) {
+        if (s_framebuffer[i] != value) {
+            memset(s_framebuffer, value, sizeof(s_framebuffer));
+            s_dirty = 1U;
+            return;
+        }
+    }
 }
 
 void epd_gfx_set_pixel(int16_t x, int16_t y, uint8_t color)
@@ -91,9 +102,15 @@ void epd_gfx_set_pixel(int16_t x, int16_t y, uint8_t color)
     mask = (uint8_t)(0x80U >> (nx & 0x07));
 
     if (color != EPD_COLOR_BLACK) {
-        s_framebuffer[index] |= mask;
+        if ((s_framebuffer[index] & mask) == 0U) {
+            s_framebuffer[index] |= mask;
+            s_dirty = 1U;
+        }
     } else {
-        s_framebuffer[index] &= (uint8_t)~mask;
+        if ((s_framebuffer[index] & mask) != 0U) {
+            s_framebuffer[index] &= (uint8_t)~mask;
+            s_dirty = 1U;
+        }
     }
 }
 
@@ -240,17 +257,30 @@ void epd_gfx_string(int16_t x, int16_t y, const char *text, uint8_t color, uint8
     }
 }
 
+uint8_t epd_gfx_dirty(void)
+{
+    return s_dirty;
+}
+
+void epd_gfx_invalidate(void)
+{
+    s_dirty = 1U;
+}
+
 void epd_gfx_flush(void)
 {
     epd_display(s_framebuffer);
+    s_dirty = 0U;
 }
 
 void epd_gfx_flush_partial(void)
 {
     epd_display_partial(s_framebuffer);
+    s_dirty = 0U;
 }
 
 void epd_gfx_flush_base(void)
 {
     epd_display_partial_base(s_framebuffer);
+    s_dirty = 0U;
 }

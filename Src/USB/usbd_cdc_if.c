@@ -94,8 +94,9 @@ uint8_t UserRxBufferFS[APP_RX_DATA_SIZE];
 uint8_t UserTxBufferFS[APP_TX_DATA_SIZE];
 
 /* USER CODE BEGIN PRIVATE_VARIABLES */
-/* RX FIFO for line-based command processing */
-#define RX_FIFO_SZ  512U
+/* RX FIFO for line-based command processing.  Sized so an image 'data' line
+ * (up to 96 hex chars) can land as one USB burst without dropping bytes. */
+#define RX_FIFO_SZ  1024U
 static uint8_t  rx_fifo[RX_FIFO_SZ];
 static volatile uint16_t rx_hd = 0, rx_tl = 0;
 /* USER CODE END PRIVATE_VARIABLES */
@@ -338,7 +339,7 @@ static int8_t CDC_TransmitCplt_FS(uint8_t *Buf, uint32_t *Len, uint8_t epnum)
   */
 void CDC_Process(void)
 {
-  static char line[128];
+  static char line[192];
   static uint16_t pos = 0;
 
   while (rx_hd != rx_tl)

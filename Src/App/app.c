@@ -1,7 +1,10 @@
 #include "app.h"
 
+#include <stddef.h>
+
 #include "bsp_led.h"
 #include "bsp_system.h"
+#include "display.h"
 #include "epd.h"
 #include "epd_gfx.h"
 
@@ -9,7 +12,7 @@ void app_init(void)
 {
     bsp_led_set(1U);
     epd_init(EPD_REFRESH_FULL);
-    epd_gfx_init();
+    display_init();
     epd_gfx_set_rotation(EPD_ROT_90);
     bsp_led_set(0U);
 }
@@ -28,13 +31,13 @@ void app_draw_demo(void)
     epd_gfx_string(8, 65, "SCK PA5  MOSI PA7  CS PA4", EPD_COLOR_BLACK, EPD_GFX_TRANSPARENT, 1);
     epd_gfx_string(8, 76, "DC  PC4  RST PA6  BUSY PA3", EPD_COLOR_BLACK, EPD_GFX_TRANSPARENT, 1);
     epd_gfx_string(8, 87, "USB : CDC console at 170 MHz", EPD_COLOR_BLACK, EPD_GFX_TRANSPARENT, 1);
-    epd_gfx_string(8, 100, "Cmd : help  status  demo", EPD_COLOR_BLACK, EPD_GFX_TRANSPARENT, 1);
+    epd_gfx_string(8, 100, "Cmd : help  img  text", EPD_COLOR_BLACK, EPD_GFX_TRANSPARENT, 1);
 }
 
 void app_run(void)
 {
     app_draw_demo();
-    epd_gfx_flush();
+    (void)display_flush(NULL);
 }
 
 void app_poll(void)
