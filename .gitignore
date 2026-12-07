@@ -1,0 +1,22 @@
+# dot files
+/.vscode/launch.json
+/.settings
+/.eide/log
+/.eide.usr.ctx.json
+
+# project out
+/build
+/bin
+/obj
+/out
+
+# eide template
+*.ept
+*.eide-template
+
+# 第三方参考资料（PDF / zip / 他人工程，约 43 MB，不纳入版本管理）
+/参考资料/
+
+# 说明：根目录 firmware.hex 是「已目视确认可用」的固件镜像，
+# 特意保留在版本管理中，作为后续调试的对照基准（见 Doc/开发调测记录.md 坑 7）。
+# build/ 下的中间产物不跟踪。
