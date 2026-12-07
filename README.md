@@ -5,8 +5,8 @@
 
 - 面板：HINK-E0213A04（250 × 122，单色黑白，SSD16xx 系控制器）
 - 主控：STM32G431CBU6（WeAct 板，HSE 8 MHz → 170 MHz）
-- 构建：VSCode + EIDE，也可以直接用仓库里的固件镜像烧录
-- 状态：全刷、局刷、汉字、图像上传、秒级时钟均已在本机面板上目视验证
+- 构建：VSCode + EIDE；也可直接使用仓库中的固件镜像烧录
+- 验证状态：整屏刷新、局部刷新、汉字、图像上传与秒级时钟均已在实机面板上目视确认
 
 ---
 
@@ -14,14 +14,14 @@
 
 | 功能 | 说明 |
 |---|---|
-| 全屏刷新 | 约 **6.2 s**，使用面板出厂波形表 |
+| 整屏刷新 | 约 **6.2 s**，使用面板出厂波形表 |
 | 局部刷新 | 约 **0.52 s**，使用 29 字节专用局部 LUT |
-| 秒级时钟 | `HH:MM:SS` 每秒局刷，每分钟偏移 1 px、每 10 分钟全刷抗残影 |
-| 文本 | ASCII 5×7 字库 + 16×16 中文子集，串口直接收 UTF-8 |
+| 秒级时钟 | `HH:MM:SS` 每秒局部刷新，每分钟偏移 1 px、每 10 分钟整屏刷新以抑制残影 |
+| 文本 | ASCII 5×7 字库 + 16×16 中文子集，串口接收 UTF-8 |
 | 图像 | 1bpp 位图流式上传，带 CRC-32 校验，3904 字节约 0.7 s 传完 |
 | 绘图 | 矩形、直线、位图、旋转（0/90/180/270） |
 | 控制台 | USB CDC 虚拟串口，ASCII 行协议，提示符 `EPD> ` |
-| 刷新优化 | 绘图只改 framebuffer，批量后只刷一次；内容无变化时跳过刷新 |
+| 刷新优化 | 绘图仅修改 framebuffer，批量后统一刷新一次；内容无变化时跳过刷新 |
 
 ---
 
@@ -39,10 +39,10 @@
 
 - 4 线 SPI，mode 0，约 **1.33 MHz**（APB2 170 MHz / 128）。
 - 面板 SPI **只写**，没有 MISO 回读；唯一的反馈是 BUSY，**高电平表示忙**。
-- 面板未供电或 FPC 未接好时 BUSY 会悬空，内部下拉可区分“真忙”和“没接上”。
-- 复位时序必须是 **RST 高 200 ms → 低 2 ms → 高 200 ms**，保证产生下降沿。
-- 数据极性 `inv` 是**这块屏当前连接状态**的属性，不是固件常量；重插 FPC 后
-  用 `clear w` / `clear b` 复核，必要时 `inv 0|1` 切换并更新
+- 面板未供电或 FPC 未接通时 BUSY 悬空，内部下拉用于区分“忙”与“未连接”。
+- 复位时序必须为 **RST 高 200 ms → 低 2 ms → 高 200 ms**，以保证产生下降沿。
+- 数据极性 `inv` 是该面板在当前连接状态下的电气属性，并非固件常量；重新插拔
+  FPC 后应使用 `clear w` / `clear b` 复核，必要时通过 `inv 0|1` 切换并更新
   `Src/EPD/epd_config.h` 的 `EPD_DATA_INVERT_DEFAULT`。
 
 ---
@@ -53,11 +53,11 @@
 Src/
 ├── App/        app.c            应用层：开机 demo
 │               display.c        显示接口：绘图、图像流式上传、合并刷新
-│               clock.c          时钟页：1 Hz 局刷、偏移与周期全刷
+│               clock.c          时钟页：1 Hz 局部刷新、偏移与周期整屏刷新
 ├── BSP/        bsp_epd_port.c   引脚 / SPI / 复位 / CS 时序
 │               bsp_led.c        心跳灯
 │               bsp_system.c     时钟与毫秒时基
-├── EPD/        epd.c            面板协议：初始化 / 写 RAM / 全刷与局刷
+├── EPD/        epd.c            面板协议：初始化 / 写 RAM / 整屏刷新与局部刷新
 │               epd_config.h     分辨率、缓冲尺寸、BUSY 超时
 │               epd_gfx.c        framebuffer、旋转、图元、UTF-8
 │               epd_cnfont.c     16×16 汉字子集（Tools/mkfont.py 生成）
@@ -72,7 +72,7 @@ Tools/
 
 Doc/
 ├── 串口显示协议.md              命令、图像格式、上位机工具说明
-└── 开发调测记录.md              踩坑记录、定位方法与实测数据
+└── 开发调测记录.md              问题记录、定位方法与实测数据
 
 firmware.hex                     已目视确认可用的固件镜像（对照组）
 ```
@@ -86,31 +86,34 @@ firmware.hex                     已目视确认可用的固件镜像（对照�
 用 VSCode 打开 `My_e-ink_ScreenOne.code-workspace`，EIDE 插件选择 Debug
 配置后 Build。工具链为 `arm-none-eabi-gcc`。
 
-> 注意：外部修改过 `.eide/eide.yml` 后要先重载 VSCode，否则 EIDE 会用内存里的
-> 旧状态把文件写回去。
+> 注意：外部修改过 `.eide/eide.yml` 后须重载 VSCode，否则 EIDE 会以内存中的
+> 旧配置覆盖该文件。
 
 ### 2. 烧录
 
-克隆 ST-Link 在这台机器上不稳定，必须**先全擦、再跳过擦除写入**：
+本机所用克隆版 ST-Link 工作不稳定，须先执行整片擦除，再以跳过擦除的方式写入：
 
 ```powershell
 STM32_Programmer_CLI -c port=SWD freq=480 mode=NORMAL -e all
 ```
 
 ```powershell
-STM32_Programmer_CLI -c port=SWD freq=480 mode=NORMAL -w firmware.hex --skipErase -rst
+STM32_Programmer_CLI -c port=SWD freq=480 mode=NORMAL -w build/verify/firmware.hex --skipErase -rst
 ```
+
+- 写入路径应指向本次构建产物 `build/verify/firmware.hex`；如需烧录仓库根目录中
+  已确认的镜像，将路径改为 `firmware.hex`。
 
 - `STM32_Programmer_CLI` 随 EIDE 安装在
   `%USERPROFILE%\.eide\tools\st_cube_programer\bin\`。
-- 烧录后 `-rst` 自动复位，开机画 demo 并刷新，不需要手动发命令。
-- 仓库根目录的 `firmware.hex` 是**已目视验证**的版本，可作为回退基准；
-  自己构建的镜像在 `build/<配置>/` 下，烧录前确认路径。
+- 烧录后 `-rst` 自动复位，开机绘制 demo 并刷新，无需手动发送命令。
+- 仓库根目录的 `firmware.hex` 为已目视验证的版本，可作为回退基准；
+  自行构建的镜像位于 `build/<配置>/`，烧录前应确认路径。
 
 ### 3. 连接串口
 
 面板枚举为 USB CDC 虚拟串口（VID `0483` / PID `5740`），例如 `COM7`。
-波特率随意（CDC 忽略），工具里填 `115200` 即可。
+CDC 忽略波特率；工具中设置为 `115200` 即可。
 
 ```powershell
 python Tools/epd_send.py -p COM7 status
@@ -136,8 +139,8 @@ python Tools/epd_send.py -p COM7 demo
 | `rect <x> <y> <w> <h> [f]` | 画矩形，`f=1` 实心 |
 | `img` + `data` + `end` | 流式上传 1bpp 图像并刷新；默认先清整页 |
 | `flush` | 推送 framebuffer，无变化则跳过 |
-| `pbase` / `pflush` | 建立局刷基准 / 局部刷新（约 0.52 s） |
-| `clock [HH:MM[:SS]]` / `clock stop` | 时钟页，1 Hz 局刷 |
+| `pbase` / `pflush` | 建立局部刷新基准 / 局部刷新（约 0.52 s） |
+| `clock [HH:MM[:SS]]` / `clock stop` | 时钟页，1 Hz 局部刷新 |
 | `inv <0\|1>` | 面板数据极性（`status` 显示当前值） |
 | `rot <0\|90\|180\|270>` | 逻辑旋转，默认 90（250 × 122 横向） |
 | `led <0\|1>` / `reboot` | 心跳灯 / 复位 |
@@ -165,28 +168,28 @@ python Tools/epd_send.py -p COM7 image logo.pbm --no-fit --x 20 --y 20
 
 依赖 `pyserial`；PNG/JPG/BMP 还需要 `pillow`，纯 1bpp PBM（P4）不需要。
 
-也可以用任意串口助手按 `img` → `data` → `end` 协议发送，但需要自己在电脑上
-把图片转成 1bpp 数据；字节格式、命令示例和流控约束见
-[Doc/串口显示协议.md](Doc/串口显示协议.md) §3 与 §3.1。
+除上位机工具外，也可使用任意串口工具按 `img` → `data` → `end` 协议发送，
+但需自行将图像转换为 1bpp 数据；字节格式、命令示例与流控约束见
+[Doc/串口显示协议.md](Doc/串口显示协议.md) §3 与 §3.2。
 
 常用参数：`--threshold`（默认 128）、`--dither`（Floyd–Steinberg）、
-`--invert`（深底浅字时用）、`--x/--y/--width/--height`。
-发图默认先把整页清成图像背景色，所以屏幕上只留这张图；需要叠加到
-已有内容上时加 `--no-clear`。工具会打印设备返回的 CRC-32 并与本机比对。
+`--invert`（深底浅字时使用）、`--x/--y/--width/--height`。
+发图默认先将整页清成图像背景色，因此屏幕仅保留该图像；需要叠加到已有内容上
+时使用 `--no-clear`。工具会打印设备返回的 CRC-32 并与本机计算值比对。
 
 ---
 
 ## 中文显示
 
-完整 GB2312 有 6763 个汉字（约 216 KB），128 KB Flash 装不下，
-因此只烘焙用到的字：
+完整 GB2312 包含 6763 个汉字（约 216 KB），超过 128 KB Flash 容量，
+因此仅生成实际使用的字符：
 
 ```powershell
 python Tools/mkfont.py --chars "你好世界温度湿度"
 ```
 
 生成 `Src/EPD/epd_cnfont.c`（16×16、32 B/字、按码点排序、二分查找）。
-默认字符集约 52 个，表里没有的字显示为 `?`。
+默认字符集约 52 个，字库中不存在的字符显示为 `?`。
 
 ---
 
@@ -196,26 +199,26 @@ python Tools/mkfont.py --chars "你好世界温度湿度"
 python Tools/epd_send.py -p COM7 clock 12:00:00
 ```
 
-1. 输入时间后画整页并做一次 baseline 全刷（约 6.5 s）；
+1. 输入时间后画整页并做一次 baseline 整屏刷新（约 6.5 s）；
 2. 之后每秒重画并用局部刷新推送（约 0.52 s）；
-3. 内容每分钟横向偏移 1 像素（−1/0/+1 循环），分散局刷磨损；
-4. 每 10 分钟插入一次全刷清除残影，间隔由
+3. 内容每分钟横向偏移 1 像素（−1/0/+1 循环），分散局部刷新磨损；
+4. 每 10 分钟插入一次整屏刷新清除残影，间隔由
    `Src/App/clock.c` 的 `CLOCK_FULL_REFRESH_SEC` 控制。
 
-**局刷不是用 `0x22=0xFF`。** 这块屏的出厂 30 字节 LUT 没有局部相位，
-`0xFF` 只会驱动边框。正确做法来自 reiyawea/HanshowClock：往 `0x32` 写一张
-29 字节局部波形表，然后仍用 `0x22=0xC7` + `0x20` 触发；初始化时设
-`0x21=0x0D`。局刷只写 `0x24`，不写 `0x26` 参照 bank。
+**局部刷新不使用 `0x22=0xFF`。** 本屏出厂 30 字节 LUT 不含局部相位，
+`0xFF` 仅驱动边框。正确做法来自 reiyawea/HanshowClock：向 `0x32` 写入一张
+29 字节局部波形表，随后仍使用 `0x22=0xC7` + `0x20` 触发；初始化时设置
+`0x21=0x0D`。局部刷新仅写 `0x24`，不写 `0x26` 参照 bank。
 
-时间由主机给出，MCU 用毫秒时基走时；没有 RTC 电池，断电后需要重新
+时间由主机提供，MCU 使用毫秒时基计时；无 RTC 电池，断电后需重新发送
 `clock HH:MM`。
 
 ---
 
 ## 文档
 
-- [Doc/开发调测记录.md](Doc/开发调测记录.md) —— 踩坑与填坑：寻址/极性、
-  复位时序、BUSY 超时、局刷结论的三次更正、可复用的定位方法。
+- [Doc/开发调测记录.md](Doc/开发调测记录.md) —— 问题记录与定位方法：寻址与极性、
+  复位时序、BUSY 超时、局部刷新结论的修正、可复用的定位方法。
 - [Doc/串口显示协议.md](Doc/串口显示协议.md) —— 命令表、图像格式、
   CRC-32 与流控、上位机工具参数。
 
@@ -223,13 +226,14 @@ python Tools/epd_send.py -p COM7 clock 12:00:00
 
 ## 已知限制
 
-- 全刷约 6.2 s，由面板出厂波形的相位数决定，不是代码效率问题。
-- 局刷约 0.52 s；连续局刷有残影，靠“每分钟偏移 1 px + 每 10 分钟全刷”缓解。
-- 汉字只支持已烘焙的字，其它显示为 `?`。
-- 图像必须由上位机预先二值化，MCU 不做 PNG/JPEG 解码。
-- 极性随屏/接线状态变化，重插 FPC 后先 `clear w` / `clear b` 复核。
-- 面板 X 方向按 128 px 对齐，实际只用 122 px，末尾 6 px 恒为背景色。
-- 没有 RTC 电池，断电不保持时间。
+- 整屏刷新约 6.2 s，由面板出厂波形的相位数决定，与代码效率无关。
+- 局部刷新约 0.52 s；连续局部刷新存在残影，通过“每分钟偏移 1 px + 每 10 分钟
+  整屏刷新”抑制。
+- 汉字仅支持已生成的字符，其它显示为 `?`。
+- 图像必须由上位机预先二值化；MCU 不执行 PNG/JPEG 解码。
+- 极性随面板与接线状态变化；重新插拔 FPC 后应先通过 `clear w` / `clear b` 复核。
+- 面板 X 方向按 128 px 对齐，实际使用 122 px，末尾 6 px 恒为背景色。
+- 无 RTC 电池，断电后不保持时间。
 
 ---
 
