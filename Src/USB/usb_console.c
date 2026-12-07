@@ -115,8 +115,8 @@ static void cmd_help(void)
     usb_printf("clear [b|w]              Fill the framebuffer black or white\r\n");
     usb_printf("text <x> <y> <size> <s>  Draw text, ASCII + baked Chinese (size 1..8)\r\n");
     usb_printf("rect <x> <y> <w> <h> [f] Draw a rectangle (f=1 filled)\r\n");
-    usb_printf("img <x> <y> <w> <h> [fg] [bg]\r\n");
-    usb_printf("                         Start a 1-bpp image upload\r\n");
+    usb_printf("img <x> <y> <w> <h> [fg] [bg] [clear]\r\n");
+    usb_printf("                         Start a 1-bpp image upload; clear=1 empties the page first\r\n");
     usb_printf("data <hex bytes>         Append payload (row-major, MSB first)\r\n");
     usb_printf("end                      Finish the upload and refresh\r\n");
     usb_printf("abort                    Discard the upload in progress\r\n");
@@ -346,11 +346,18 @@ static void cmd_img(char *args)
     int h;
     int fg = 0;
     int bg = 1;
+    int clear = 0;
     display_status_t status;
 
-    if (sscanf(args, "%d %d %d %d %d %d", &x, &y, &w, &h, &fg, &bg) < 4) {
-        usb_printf("ERR: usage img <x> <y> <w> <h> [fg] [bg]\r\n");
+    if (sscanf(args, "%d %d %d %d %d %d %d", &x, &y, &w, &h, &fg, &bg, &clear) < 4) {
+        usb_printf("ERR: usage img <x> <y> <w> <h> [fg] [bg] [clear]\r\n");
         return;
+    }
+
+    if (clear != 0) {
+        /* 先清成图像背景色，避免上一页（时钟、demo）的残留透出来。
+         * 只改 framebuffer，不刷新；波形代价仍由 end 付一次。 */
+        (void)display_clear((bg != 0) ? EPD_COLOR_WHITE : EPD_COLOR_BLACK);
     }
 
     status = display_image_begin((int16_t)x, (int16_t)y, (int16_t)w, (int16_t)h,

@@ -134,7 +134,7 @@ python Tools/epd_send.py -p COM7 demo
 | `clear [b\|w]` | 整屏刷黑 / 刷白 |
 | `text <x> <y> <size> <s>` | 写文字，字号 1..8，支持 UTF-8 汉字 |
 | `rect <x> <y> <w> <h> [f]` | 画矩形，`f=1` 实心 |
-| `img` + `data` + `end` | 流式上传 1bpp 图像并刷新 |
+| `img` + `data` + `end` | 流式上传 1bpp 图像并刷新；默认先清整页 |
 | `flush` | 推送 framebuffer，无变化则跳过 |
 | `pbase` / `pflush` | 建立局刷基准 / 局部刷新（约 0.52 s） |
 | `clock [HH:MM[:SS]]` / `clock stop` | 时钟页，1 Hz 局刷 |
@@ -167,7 +167,8 @@ python Tools/epd_send.py -p COM7 image logo.pbm --no-fit --x 20 --y 20
 
 常用参数：`--threshold`（默认 128）、`--dither`（Floyd–Steinberg）、
 `--invert`（深底浅字时用）、`--x/--y/--width/--height`。
-工具会打印设备返回的 CRC-32 并与本机计算值比对。
+发图默认先把整页清成图像背景色，所以屏幕上只留这张图；需要叠加到
+已有内容上时加 `--no-clear`。工具会打印设备返回的 CRC-32 并与本机比对。
 
 ---
 

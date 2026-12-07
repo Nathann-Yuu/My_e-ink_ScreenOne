@@ -3,7 +3,7 @@
 
 The firmware exposes a small line console on its virtual COM port:
 
-    img <x> <y> <w> <h> [fg] [bg]   start a 1-bpp upload
+    img <x> <y> <w> <h> [fg] [bg] [clear]   start a 1-bpp upload
     data <hex bytes>                append payload (max 64 bytes per line)
     end                             finish and refresh
     text <x> <y> <size> <string>    draw ASCII text
@@ -203,7 +203,7 @@ def cmd_text(con: Console, text: str, x: int, y: int, size: int, flush: bool) ->
 
 def cmd_image(con: Console, path: Path, x: int, y: int, w: int, h: int,
               fit: bool, dither: bool, threshold: int, invert: bool,
-              fg: int, bg: int) -> int:
+              fg: int, bg: int, clear: bool) -> int:
     if path.suffix.lower() == ".pbm":
         iw, ih, rows = load_pbm(path)
         if (iw, ih) != (w, h):
@@ -218,7 +218,7 @@ def cmd_image(con: Console, path: Path, x: int, y: int, w: int, h: int,
     if len(payload) > 8000:
         raise SystemExit("image payload too large")
 
-    resp = con.command(f"img {x} {y} {iw} {ih} {fg} {bg}").strip()
+    resp = con.command(f"img {x} {y} {iw} {ih} {fg} {bg} {1 if clear else 0}").strip()
     print(resp)
     m = re.search(r"READY (\d+) bytes", resp)
     if not m:
@@ -295,6 +295,9 @@ def main() -> int:
     p_img.add_argument("--fg", type=int, choices=[0, 1], default=0,
                        help="bit 1 colour: 0 black (default), 1 white")
     p_img.add_argument("--bg", type=int, choices=[0, 1], default=1)
+    p_img.add_argument("--no-clear", action="store_true",
+                       help="keep the existing framebuffer around the image "
+                            "(default: clear the page to the image background)")
 
     args = ap.parse_args()
 
@@ -314,7 +317,7 @@ def main() -> int:
         if args.action == "image":
             return cmd_image(con, args.path, args.x, args.y, args.width, args.height,
                              not args.no_fit, args.dither, args.threshold, args.invert,
-                             args.fg, args.bg)
+                             args.fg, args.bg, not args.no_clear)
     finally:
         con.close()
     return 1
