@@ -81,6 +81,7 @@ static void cmd_help(void)
 {
     usb_printf("help | ?                 Show this help\r\n");
     usb_printf("status                   Panel, rotation, BUSY, framebuffer state\r\n");
+    usb_printf("dump                     Framebuffer as hex, 32 bytes per line\r\n");
     usb_printf("demo                     Draw the boot demo and refresh\r\n");
     usb_printf("clear [b|w]              Fill the framebuffer black or white\r\n");
     usb_printf("text <x> <y> <size> <s>  Draw text, ASCII + baked Chinese (size 1..8)\r\n");
@@ -93,7 +94,8 @@ static void cmd_help(void)
     usb_printf("flush                    Send the framebuffer to the panel\r\n");
     usb_printf("pbase                    Write both RAM banks + full refresh (baseline)\r\n");
     usb_printf("pflush                   Partial refresh against that baseline\r\n");
-    usb_printf("clock [HH:MM:SS]         Clock page, seconds via partial refresh\r\n");
+    usb_printf("inv <0|1>                Panel polarity: complement image bytes\r\n");
+    usb_printf("clock [HH:MM]            Clock page, refreshes when the minute changes\r\n");
     usb_printf("clock stop               Stop the clock\r\n");
     usb_printf("rot <0|90|180|270>       Logical rotation\r\n");
     usb_printf("led <0|1>                PC6 LED\r\n");
@@ -146,10 +148,11 @@ static void cmd_status(void)
                (unsigned)epd_width(), (unsigned)epd_height(),
                (unsigned)epd_gfx_width(), (unsigned)epd_gfx_height(),
                (unsigned)epd_gfx_rotation(), panel_name());
-    usb_printf("BUSY=%u  uptime=%lu ms  LED=%u\r\n",
+    usb_printf("BUSY=%u  uptime=%lu ms  LED=%u  inv=%u\r\n",
                (unsigned)bsp_epd_port_busy(),
                (unsigned long)bsp_millis(),
-               (unsigned)bsp_led_get());
+               (unsigned)bsp_led_get(),
+               (unsigned)epd_data_invert());
     usb_printf("framebuffer: %s\r\n", epd_gfx_dirty() ? "dirty" : "in sync");
     if (display_image_active()) {
         usb_printf("image: %lu/%lu bytes, crc=%08lX\r\n",
@@ -158,6 +161,17 @@ static void cmd_status(void)
                    (unsigned long)display_image_crc());
     } else {
         usb_printf("image: idle\r\n");
+    }
+    if (clock_running()) {
+        int hh;
+        int mm;
+        int ss;
+
+        clock_now(&hh, &mm, &ss);
+        usb_printf("clock: %02d:%02d:%02d ticks=%lu last flush=%lu ms\r\n",
+                   hh, mm, ss,
+                   (unsigned long)clock_ticks(),
+                   (unsigned long)clock_last_flush_ms());
     }
 #if EPD_CONSOLE_DIAG
     usb_printf("IF: dc_inv=%u rst_inv=%u spi_mode=%u cs_burst=%u wire3=%u\r\n",
@@ -566,17 +580,29 @@ void CDC_Receive_Line(const char *line, uint32_t len)
             int hh = 0;
             int mm = 0;
             int ss = 0;
+            int fields = (*args != '\0') ? sscanf(args, "%d:%d:%d", &hh, &mm, &ss) : 0;
 
-            if (*args != '\0' && sscanf(args, "%d:%d:%d", &hh, &mm, &ss) != 3) {
-                usb_printf("ERR: usage clock [HH:MM:SS] | clock stop\r\n");
+            if (*args != '\0' && fields != 2 && fields != 3) {
+                usb_printf("ERR: usage clock [HH:MM] | clock stop\r\n");
             } else {
-                usb_printf("building clock page (full baseline)...\r\n");
+                usb_printf("building clock page...\r\n");
                 clock_start(hh, mm, ss);
-                usb_printf("OK: clock running, partial refresh every second\r\n");
+                usb_printf("OK: clock running, full refresh on each new minute\r\n");
             }
         }
     } else if (strcmp(cmd, "status") == 0) {
         cmd_status();
+    } else if (strcmp(cmd, "dump") == 0) {
+        /* Framebuffer dump for offline inspection: 32 bytes per line. */
+        const uint8_t *fb = epd_gfx_framebuffer();
+
+        for (uint32_t off = 0U; off < EPD_BUFFER_SIZE; off += 32U) {
+            usb_printf("%04lX ", (unsigned long)off);
+            for (uint32_t i = 0U; i < 32U && (off + i) < EPD_BUFFER_SIZE; i++) {
+                usb_printf("%02X", fb[off + i]);
+            }
+            usb_printf("\r\n");
+        }
     } else if (strcmp(cmd, "demo") == 0) {
         app_draw_demo();
         cmd_flush();
@@ -623,6 +649,12 @@ void CDC_Receive_Line(const char *line, uint32_t len)
         display_status_t status = display_flush_partial(&elapsed_ms);
 
         print_refresh_result(status, elapsed_ms);
+    } else if (strcmp(cmd, "inv") == 0) {
+        uint8_t enable = (*args == '0') ? 0U : 1U;
+
+        epd_set_data_invert(enable);
+        usb_printf("OK: inv=%u (image bytes %s)\r\n", (unsigned)enable,
+                   enable != 0U ? "complemented" : "raw");
     } else if (strcmp(cmd, "rot") == 0) {
         int rotation = atoi(args);
         if (rotation == 0 || rotation == 90 || rotation == 180 || rotation == 270) {
@@ -658,10 +690,6 @@ void CDC_Receive_Line(const char *line, uint32_t len)
         usb_printf("OK: split refreshed in %lu ms\r\n", (unsigned long)(bsp_millis() - start));
     } else if (strcmp(cmd, "probe") == 0) {
         cmd_probe(args);
-    } else if (strcmp(cmd, "inv") == 0) {
-        uint8_t enable = (*args == '0') ? 0U : 1U;
-        epd_set_data_invert(enable);
-        usb_printf("OK: image data %s\r\n", enable ? "complemented" : "raw");
     } else if (strcmp(cmd, "csburst") == 0) {
         uint8_t enable = (*args == '0') ? 0U : 1U;
         bsp_epd_port_set_cs_burst(enable);

@@ -32,8 +32,8 @@ static const uint8_t s_lut_b73[90] = {
  * the image, so it is kept only as a diagnostic profile. */
 static epd_panel_t s_panel = EPD_PANEL_HS;
 
-/* This panel renders RAM bit 1 as black; the graphics layer uses 1 = white. */
-static uint8_t s_data_invert = 1U;
+/* Panel polarity, see EPD_DATA_INVERT_DEFAULT in epd_config.h. */
+static uint8_t s_data_invert = EPD_DATA_INVERT_DEFAULT;
 
 /* 2017-era 2.13" SSD1675 full-update waveform (30 bytes). */
 static const uint8_t s_lut_v1_full[30] = {
