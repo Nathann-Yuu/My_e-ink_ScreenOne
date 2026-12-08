@@ -125,6 +125,14 @@ static esp_err_t control_post(httpd_req_t *req)
         epd_gfx_lock();
         epd_gfx_flush_partial();
         epd_gfx_unlock();
+    } else if (strstr(body, "action=test") != NULL) {
+        app_enter_manual();
+        epd_gfx_lock();
+        epd_gfx_clear(EPD_COLOR_WHITE);
+        epd_gfx_fill_rect(0, 0, PUSH_WIDTH / 2, PUSH_HEIGHT, EPD_COLOR_BLACK);
+        epd_gfx_rect(0, 0, PUSH_WIDTH, PUSH_HEIGHT, EPD_COLOR_BLACK);
+        epd_gfx_flush_base();
+        epd_gfx_unlock();
     } else if (strstr(body, "action=clear") != NULL) {
         app_enter_manual();
         epd_gfx_lock();
@@ -153,13 +161,15 @@ static esp_err_t api_status_get(httpd_req_t *req)
     uint8_t mac[6] = {0};
     esp_read_mac(mac, ESP_MAC_WIFI_STA);
 
-    char json[320];
+    char json[384];
     snprintf(json, sizeof(json),
-             "{\"manual\":%s,\"clock\":%s,\"wifi\":\"%s\",\"time\":\"%s\","
-             "\"ip\":\"%s\",\"mac\":\"%02X:%02X:%02X:%02X:%02X:%02X\","
+             "{\"manual\":%s,\"clock\":%s,\"ticks\":%u,\"wifi\":\"%s\","
+             "\"time\":\"%s\",\"ip\":\"%s\","
+             "\"mac\":\"%02X:%02X:%02X:%02X:%02X:%02X\","
              "\"heap\":%u,\"uptime\":%u}",
              app_manual_mode() ? "true" : "false",
              clock_running() ? "true" : "false",
+             (unsigned)clock_ticks(),
              wifi_prov_state_str(wifi_prov_state()), timebuf, wifi_prov_ip(),
              mac[0], mac[1], mac[2], mac[3], mac[4], mac[5],
              (unsigned)esp_get_free_heap_size(),

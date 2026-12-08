@@ -99,11 +99,22 @@ Wi-Fi 获取 IP 后启动 SNTP（`ntp.aliyun.com` / `cn.pool.ntp.org`），时�
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | POST | `/api/push` | 3904 字节 1bpp 位图，整屏刷新 |
-| POST | `/api/control` | `action=partial\|refresh\|invert\|clear\|clock` |
-| GET | `/api/status` | JSON：manual/clock/wifi/time/ip/mac/heap/uptime |
+| POST | `/api/control` | `action=partial\|refresh\|invert\|clear\|test\|clock` |
+| GET | `/api/status` | JSON：manual/clock/ticks/wifi/time/ip/mac/heap/uptime |
 
 客户端渲染的好处是中文、任意字体和图片都能推，不受设备内置 59 字子集的限制；
 设备只负责位图和刷新。
+
+### 画面不更新排查
+
+墨水屏断电或数据线松脱时会**保留最后一幅画面**，看起来像“死机”。若网页接口正常、
+`/api/status` 的 `ticks` 持续增加，但画面不动，依次检查：
+
+1. DC（GPIO32）、MOSI（GPIO23）、SCK（GPIO18）、CS（GPIO4）是否插紧；
+2. RST（GPIO33）、BUSY（GPIO25）与 3V3/GND 是否可靠；
+3. 重新插拔后执行 `action=test`，正常应显示左半屏黑、四周黑框。
+
+命令和 BUSY 通路正常、只有图像不更新，通常是 DC 或数据线接触不良。
 
 配网未完成时显示配网提示页；连接状态变化会刷新提示页。
 
@@ -154,5 +165,6 @@ idf.py -p COM10 build flash monitor
 - 自动下载可用：`esptool --before default-reset` 无需按 BOOT（需先关闭串口监视器）。
 - 修复 100 Hz tick 下 `pdMS_TO_TICKS(1)=0` 导致全刷期间触发任务看门狗的问题。
 - BUSY 采样延时由 10 ms 调整为 50 ms，整屏刷新会完整等待约 6.2 秒再返回。
+- `/api/status` 增加刷新计数，显示控制增加半屏黑测试图案，便于排查面板接线。
 - 应用固件约 937 KB，1.5 MB 分区剩余约 39%。
 - 面板最终显示效果仍需使用者目视确认。
