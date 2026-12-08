@@ -10,6 +10,8 @@
 
 /* 画当前时间并做 baseline 全刷（约 6.2 s），之后由 clock_poll() 推进。 */
 void clock_start(void);
+/* 强制重画当前时间并重建基准（用于从手动推送画面返回时钟）。 */
+void clock_refresh(void);
 /* 每秒最多推进一次；到全刷间隔时改用 baseline。 */
 void clock_poll(void);
 bool clock_running(void);

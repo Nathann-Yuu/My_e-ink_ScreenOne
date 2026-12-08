@@ -190,14 +190,14 @@ static void epd_write_image(const uint8_t *image, uint32_t length)
 /**
  * @brief 等待 BUSY 变低，超时 EPD_BUSY_TIMEOUT_MS 后返回。
  *
- * 先等 10 ms 是因为控制器在 0x20 之后才会拉高 BUSY，立即采样可能读到低；
+ * 先等 50 ms 是因为控制器在 0x20 之后才会拉高 BUSY，立即采样可能读到低；
  * 超时返回只是防止死等，调用方仍应结合耗时判断刷新是否真的发生。
  */
 static void epd_wait_busy(void)
 {
     uint32_t start;
 
-    bsp_delay_ms(10U); /* BUSY asserts a short time after the trigger */
+    bsp_delay_ms(50U); /* BUSY asserts a short time after the trigger */
     start = bsp_millis();
 
     while (bsp_epd_port_busy() != 0U) { /* BUSY high = busy */

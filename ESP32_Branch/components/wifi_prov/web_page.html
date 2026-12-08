@@ -1,0 +1,693 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ScreenOne 控制台</title>
+<style>
+:root{
+  --bg:#f5f6f8;--card:#fff;--ink:#1f2329;--muted:#7a808a;--line:#e8eaee;
+  --accent:#0f766e;--accent-soft:#e6f4f1;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);
+  font:15px/1.55 "Microsoft YaHei","PingFang SC","Noto Sans CJK SC",sans-serif}
+.wrap{max-width:720px;margin:0 auto;padding:18px 16px 48px}
+header{display:flex;align-items:center;justify-content:space-between;margin:8px 0 16px;gap:12px}
+h1{font-size:20px;margin:0;letter-spacing:.5px}
+.sub{color:var(--muted);font-size:12px;margin-top:2px}
+.badge{font-size:12px;padding:6px 11px;border-radius:999px;background:#eceef2;color:var(--muted);white-space:nowrap}
+.badge.on{background:var(--accent-soft);color:var(--accent)}
+.badge.manual{background:#fdf0e3;color:#a16207}
+.tabs{display:flex;gap:4px;background:#eceef2;border-radius:14px;padding:4px;margin-bottom:16px}
+.tab{flex:1;border:0;background:transparent;padding:9px 6px;border-radius:10px;font:inherit;color:var(--muted);cursor:pointer}
+.tab.active{background:#fff;color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.08)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;margin-bottom:14px}
+.card h2{font-size:15px;margin:0 0 12px}
+.choices{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.choice{border:1px solid var(--line);background:#fafbfc;border-radius:14px;padding:14px;text-align:left;font:inherit;cursor:pointer;color:var(--ink)}
+.choice.active{border-color:var(--accent);background:var(--accent-soft)}
+.choice b{display:block;font-size:16px;margin-bottom:3px}
+.choice small{color:var(--muted)}
+.chips{display:flex;gap:8px;flex-wrap:wrap}
+.chip{border:1px solid var(--line);background:#fff;border-radius:999px;padding:7px 14px;font:inherit;cursor:pointer;color:var(--ink)}
+.chip.active{background:var(--ink);color:#fff;border-color:var(--ink)}
+label.field{display:block;margin-top:10px}
+label.field span{display:block;font-size:12px;color:var(--muted);margin-bottom:4px}
+input[type=text],textarea,select{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:10px;font:inherit;background:#fafbfc;color:var(--ink)}
+textarea{min-height:76px;resize:vertical}
+.seg{display:flex;background:#eceef2;border-radius:10px;padding:3px;gap:3px}
+.seg button{flex:1;border:0;background:transparent;padding:8px 4px;border-radius:8px;font:inherit;color:var(--muted);cursor:pointer;white-space:nowrap}
+.seg button.active{background:#fff;color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.06)}
+.preview-wrap{background:#e9ebef;border-radius:14px;padding:14px;display:flex;justify-content:center}
+canvas#preview{width:100%;max-width:500px;height:auto;background:#fff;border-radius:4px;border:1px solid #cfd4db;image-rendering:pixelated}
+.btn{width:100%;border:0;border-radius:12px;padding:14px;font:600 16px inherit;background:var(--accent);color:#fff;cursor:pointer}
+.btn:disabled{opacity:.55;cursor:default}
+.btn.secondary{background:#eef0f3;color:var(--ink);font-weight:500}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.hint{color:var(--muted);font-size:13px;margin:8px 0 0}
+.status{font-size:13px;color:var(--muted);margin-top:10px;min-height:18px}
+.row{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:12px}
+.row:first-of-type{margin-top:0}
+input[type=range]{width:100%;accent-color:var(--accent)}
+.check{display:flex;align-items:center;gap:8px;font-size:14px}
+#drop{border:1.5px dashed #cfd4db;border-radius:12px;padding:22px;text-align:center;color:var(--muted);cursor:pointer;transition:border-color .15s,background .15s}
+#drop.drag{border-color:var(--accent);background:var(--accent-soft)}
+.kv{display:flex;justify-content:space-between;gap:16px;padding:9px 0;border-bottom:1px solid var(--line);font-size:14px}
+.kv:last-child{border:0}
+.kv span{color:var(--muted)}
+.kv b{font-weight:500;text-align:right;word-break:break-all}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <div><h1>ScreenOne</h1><div class="sub">2.13 英寸墨水屏控制台</div></div>
+  <span class="badge" id="badge">连接中…</span>
+</header>
+
+<nav class="tabs">
+  <button class="tab active" data-tab="push">推送内容</button>
+  <button class="tab" data-tab="display">显示控制</button>
+  <button class="tab" data-tab="network">网络</button>
+  <button class="tab" data-tab="device">设备</button>
+</nav>
+
+<main>
+<section id="tab-push">
+  <div class="card">
+    <h2>内容</h2>
+    <div class="choices">
+      <button class="choice active" data-mode="image"><b>图片</b><small>照片、截图、海报</small></button>
+      <button class="choice" data-mode="text"><b>文字模板</b><small>留言、清单、价签</small></button>
+    </div>
+    <div id="pane-image" style="margin-top:12px">
+      <div id="drop">点击选择图片，或拖拽到这里<br><small>PNG / JPG / WebP</small></div>
+      <input id="file" type="file" accept="image/*" hidden>
+    </div>
+    <div id="pane-text" hidden>
+      <div class="chips" id="templates">
+        <button class="chip active" data-tpl="big">大字</button>
+        <button class="chip" data-tpl="note">留言</button>
+        <button class="chip" data-tpl="todo">清单</button>
+        <button class="chip" data-tpl="price">价签</button>
+        <button class="chip" data-tpl="plate">门牌</button>
+      </div>
+      <div id="tpl-fields"></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>排版</h2>
+    <div class="row"><span>方向</span>
+      <div class="seg" id="orient">
+        <button data-v="land" class="active">横屏 250×122</button>
+        <button data-v="port">竖屏 122×250</button>
+      </div>
+    </div>
+    <div class="row" id="fit-row"><span>缩放</span>
+      <div class="seg" id="fit">
+        <button data-v="contain" class="active">适应</button>
+        <button data-v="cover">填满</button>
+        <button data-v="stretch">拉伸</button>
+      </div>
+    </div>
+    <div class="row" id="dither-row">
+      <label class="check"><input type="checkbox" id="dither" checked> 抖动</label>
+      <span class="hint" id="thr-label" style="margin:0">阈值 128</span>
+    </div>
+    <div id="thr-row"><input type="range" id="thr" min="0" max="255" value="128"></div>
+    <div class="row"><label class="check"><input type="checkbox" id="invert"> 反色</label></div>
+  </div>
+
+  <div class="card">
+    <h2>预览</h2>
+    <div class="preview-wrap"><canvas id="preview" width="250" height="122"></canvas></div>
+    <p class="hint">预览就是实际会发送的 1bpp 像素；推送后设备整屏刷新约 6 秒。</p>
+    <button class="btn" id="push">推送到屏幕</button>
+    <div class="status" id="push-status"></div>
+  </div>
+</section>
+
+<section id="tab-display" hidden>
+  <div class="card">
+    <h2>屏幕操作</h2>
+    <div class="grid2">
+      <button class="btn secondary" data-action="partial">局刷当前画面</button>
+      <button class="btn secondary" data-action="refresh">整屏刷新</button>
+      <button class="btn secondary" data-action="invert">反转颜色</button>
+      <button class="btn secondary" data-action="clear">清屏（白）</button>
+    </div>
+    <button class="btn" data-action="clock" style="margin-top:10px">回到时钟</button>
+    <p class="hint">推送后设备停在手动画面；点“回到时钟”恢复走时。整屏刷新约 6 秒，局刷约 0.5 秒。</p>
+    <div class="status" id="ctl-status"></div>
+  </div>
+</section>
+
+<section id="tab-network" hidden>
+  <div class="card">
+    <h2>当前网络</h2>
+    <div class="kv"><span>状态</span><b id="n-state">–</b></div>
+    <div class="kv"><span>IP 地址</span><b id="n-ip">–</b></div>
+    <div class="kv"><span>热点</span><b id="n-ap">–</b></div>
+  </div>
+  <div class="card">
+    <h2>连接 Wi-Fi</h2>
+    <button class="btn secondary" id="scan">扫描附近网络</button>
+    <label class="field"><span>网络</span><select id="ssid"></select></label>
+    <label class="field"><span>密码</span><input type="text" id="pass" placeholder="开放网络留空"></label>
+    <button class="btn" id="connect" style="margin-top:12px">连接</button>
+    <div class="status" id="net-status"></div>
+    <p class="hint">通过设备热点 ScreenOne-XXXX 访问本页最稳定；切换网络后 STA IP 可能变化。</p>
+  </div>
+</section>
+
+<section id="tab-device" hidden>
+  <div class="card">
+    <h2>设备状态</h2>
+    <div class="kv"><span>显示模式</span><b id="d-mode">–</b></div>
+    <div class="kv"><span>Wi-Fi</span><b id="d-wifi">–</b></div>
+    <div class="kv"><span>IP 地址</span><b id="d-ip">–</b></div>
+    <div class="kv"><span>MAC</span><b id="d-mac">–</b></div>
+    <div class="kv"><span>当前时间</span><b id="d-time">–</b></div>
+    <div class="kv"><span>空闲内存</span><b id="d-heap">–</b></div>
+    <div class="kv"><span>运行时长</span><b id="d-uptime">–</b></div>
+  </div>
+</section>
+</main>
+</div>
+
+<script>
+const W = 250, H = 122, STRIDE = 32;
+const FONT = '"Microsoft YaHei","PingFang SC","Noto Sans CJK SC",sans-serif';
+const $ = (s) => document.querySelector(s);
+
+const state = {
+  mode: 'image',
+  template: 'big',
+  orient: 'land',
+  fit: 'contain',
+  threshold: 128,
+  dither: true,
+  invert: false,
+  img: null,
+  fields: {},
+};
+let lastBits = null;
+
+/* ---------- 模板 ---------- */
+const TEMPLATES = {
+  big: {
+    name: '大字',
+    fields: [
+      { k: 'text', label: '文字', value: '保持安静', placeholder: '1-6 个字' },
+    ],
+    render(ctx, w, h, f, k) {
+      const text = (f.text || ' ').trim() || ' ';
+      let size = Math.floor(84 * k);
+      for (;;) {
+        ctx.font = `700 ${size}px ${FONT}`;
+        if (size <= 12 || ctx.measureText(text).width <= w - 16) break;
+        size -= 2;
+      }
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(text, w / 2, h / 2);
+    },
+  },
+  note: {
+    name: '留言',
+    fields: [
+      { k: 'title', label: '标题', value: '留言' },
+      { k: 'body', label: '内容', value: '出门记得带伞。', multiline: true },
+    ],
+    render(ctx, w, h, f, k) {
+      const ts = Math.floor(24 * k);
+      const bs = Math.floor(16 * k);
+      const lh = Math.floor(bs * 1.5);
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'top';
+      ctx.font = `700 ${ts}px ${FONT}`;
+      ctx.fillText(f.title || '留言', 10, 10);
+      ctx.font = `${bs}px ${FONT}`;
+      const lines = wrapLines(ctx, f.body || '', w - 20);
+      let y = 10 + ts + 8;
+      for (const line of lines) {
+        if (y + bs > h - 8) break;
+        ctx.fillText(line, 10, y);
+        y += lh;
+      }
+    },
+  },
+  todo: {
+    name: '清单',
+    fields: [
+      { k: 'title', label: '标题', value: '今日清单' },
+      { k: 'items', label: '条目（每行一条，[x] 表示已完成）', value: '[x] 取快递\n买牛奶\n给花浇水', multiline: true },
+    ],
+    render(ctx, w, h, f, k) {
+      const ts = Math.floor(22 * k);
+      const is = Math.floor(16 * k);
+      const lh = Math.floor(is * 1.6);
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.font = `700 ${ts}px ${FONT}`;
+      ctx.fillText(f.title || '今日清单', 10, 12 + ts / 2);
+      let y = 12 + ts + 6;
+      ctx.font = `${is}px ${FONT}`;
+      const items = (f.items || '').split('\n').filter((s) => s.trim()).slice(0, 6);
+      for (const raw of items) {
+        const checked = /^\[x\]\s*/i.test(raw);
+        const text = raw.replace(/^\[x\]\s*/i, '');
+        const box = is;
+        ctx.lineWidth = Math.max(1, Math.round(1.4 * k));
+        ctx.strokeRect(10, y + (lh - box) / 2, box, box);
+        if (checked) {
+          ctx.beginPath();
+          ctx.moveTo(10 + box * 0.2, y + lh / 2);
+          ctx.lineTo(10 + box * 0.45, y + lh / 2 + box * 0.25);
+          ctx.lineTo(10 + box * 0.82, y + lh / 2 - box * 0.25);
+          ctx.stroke();
+        }
+        ctx.fillText(text, 10 + box + 8, y + lh / 2);
+        y += lh;
+      }
+    },
+  },
+  price: {
+    name: '价签',
+    fields: [
+      { k: 'name', label: '商品', value: '手冲咖啡' },
+      { k: 'price', label: '价格', value: '18.00' },
+      { k: 'unit', label: '规格 / 单位', value: '中杯 · 350ml' },
+    ],
+    render(ctx, w, h, f, k) {
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'top';
+      ctx.font = `${Math.floor(18 * k)}px ${FONT}`;
+      ctx.fillText(f.name || '商品名称', 10, 10);
+      ctx.font = `700 ${Math.floor(56 * k)}px ${FONT}`;
+      ctx.fillText('¥ ' + (f.price || '0.00'), 10, Math.floor(34 * k));
+      ctx.font = `${Math.floor(13 * k)}px ${FONT}`;
+      ctx.textAlign = 'right';
+      ctx.fillText(f.unit || '', w - 10, h - Math.floor(22 * k));
+    },
+  },
+  plate: {
+    name: '门牌',
+    fields: [
+      { k: 'number', label: '编号', value: '302' },
+      { k: 'label', label: '名称', value: '会议室 · 静思' },
+    ],
+    render(ctx, w, h, f, k) {
+      const num = (f.number || ' ').trim() || ' ';
+      let size = Math.floor(92 * k);
+      for (;;) {
+        ctx.font = `700 ${size}px ${FONT}`;
+        if (size <= 12 || ctx.measureText(num).width <= w - 20) break;
+        size -= 2;
+      }
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(num, w / 2, h * 0.42);
+      ctx.font = `${Math.floor(20 * k)}px ${FONT}`;
+      ctx.fillText(f.label || '', w / 2, h * 0.82);
+    },
+  },
+};
+
+function wrapLines(ctx, text, maxWidth) {
+  const out = [];
+  let line = '';
+  for (const ch of text) {
+    if (ch === '\n') { out.push(line); line = ''; continue; }
+    const test = line + ch;
+    if (line && ctx.measureText(test).width > maxWidth) { out.push(line); line = ch; }
+    else { line = test; }
+  }
+  out.push(line);
+  return out;
+}
+
+/* ---------- 渲染 ---------- */
+function renderFields() {
+  const tpl = TEMPLATES[state.template];
+  if (!state.fields[state.template]) {
+    state.fields[state.template] = {};
+    for (const f of tpl.fields) state.fields[state.template][f.k] = f.value;
+  }
+  const box = $('#tpl-fields');
+  box.innerHTML = '';
+  for (const f of tpl.fields) {
+    const label = document.createElement('label');
+    label.className = 'field';
+    const cap = document.createElement('span');
+    cap.textContent = f.label;
+    const input = f.multiline ? document.createElement('textarea') : document.createElement('input');
+    if (!f.multiline) input.type = 'text';
+    input.value = state.fields[state.template][f.k] || '';
+    input.placeholder = f.placeholder || '';
+    input.addEventListener('input', () => {
+      state.fields[state.template][f.k] = input.value;
+      updatePreview();
+    });
+    label.append(cap, input);
+    box.appendChild(label);
+  }
+}
+
+function drawImage(ctx, w, h) {
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, w, h);
+  if (!state.img) {
+    ctx.fillStyle = '#9aa1ab';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = `16px ${FONT}`;
+    ctx.fillText('选择图片后在这里预览', w / 2, h / 2);
+    return;
+  }
+  const iw = state.img.width, ih = state.img.height;
+  let sx = 0, sy = 0, sw = iw, sh = ih, dx = 0, dy = 0, dw = w, dh = h;
+  if (state.fit === 'contain') {
+    const r = Math.min(w / iw, h / ih);
+    dw = iw * r; dh = ih * r;
+    dx = (w - dw) / 2; dy = (h - dh) / 2;
+  } else if (state.fit === 'cover') {
+    const r = Math.max(w / iw, h / ih);
+    sw = w / r; sh = h / r;
+    sx = (iw - sw) / 2; sy = (ih - sh) / 2;
+  }
+  ctx.drawImage(state.img, sx, sy, sw, sh, dx, dy, dw, dh);
+}
+
+function compose() {
+  const portrait = state.orient === 'port';
+  const src = document.createElement('canvas');
+  src.width = portrait ? 122 : 250;
+  src.height = portrait ? 250 : 122;
+  const sctx = src.getContext('2d');
+  if (state.mode === 'image') {
+    drawImage(sctx, src.width, src.height);
+  } else {
+    sctx.fillStyle = '#fff';
+    sctx.fillRect(0, 0, src.width, src.height);
+    sctx.fillStyle = '#000';
+    sctx.strokeStyle = '#000';
+    const k = Math.min(src.width / 250, src.height / 122);
+    TEMPLATES[state.template].render(
+      sctx, src.width, src.height,
+      state.fields[state.template] || {}, k
+    );
+  }
+
+  const out = $('#preview');
+  out.width = W; out.height = H;
+  const octx = out.getContext('2d');
+  octx.fillStyle = '#fff';
+  octx.fillRect(0, 0, W, H);
+  octx.save();
+  if (portrait) { octx.translate(W, 0); octx.rotate(Math.PI / 2); }
+  octx.drawImage(src, 0, 0);
+  octx.restore();
+  return out;
+}
+
+function toMono(canvas) {
+  const data = canvas.getContext('2d').getImageData(0, 0, W, H).data;
+  const lum = new Float32Array(W * H);
+  for (let i = 0; i < W * H; i++) {
+    lum[i] = 0.299 * data[i * 4] + 0.587 * data[i * 4 + 1] + 0.114 * data[i * 4 + 2];
+  }
+  const bits = new Uint8Array(STRIDE * H);
+  const put = (idx, black) => {
+    if (!black) return;
+    const y = (idx / W) | 0;
+    const x = idx % W;
+    bits[y * STRIDE + (x >> 3)] |= 0x80 >> (x & 7);
+  };
+  const thr = state.mode === 'image' ? state.threshold : 128;
+  const useDither = state.mode === 'image' && state.dither;
+
+  if (!useDither) {
+    for (let i = 0; i < W * H; i++) {
+      let black = lum[i] < thr;
+      if (state.invert) black = !black;
+      put(i, black);
+    }
+  } else {
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        const i = y * W + x;
+        const old = lum[i];
+        const nv = old < thr ? 0 : 255;
+        const err = old - nv;
+        let black = nv === 0;
+        if (state.invert) black = !black;
+        put(i, black);
+        if (x + 1 < W) lum[i + 1] += err * 7 / 16;
+        if (y + 1 < H) {
+          if (x > 0) lum[i + W - 1] += err * 3 / 16;
+          lum[i + W] += err * 5 / 16;
+          if (x + 1 < W) lum[i + W + 1] += err * 1 / 16;
+        }
+      }
+    }
+  }
+  return bits;
+}
+
+function paintMono(canvas, bits) {
+  const octx = canvas.getContext('2d');
+  const img = octx.createImageData(W, H);
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const black = bits[y * STRIDE + (x >> 3)] & (0x80 >> (x & 7));
+      const v = black ? 0 : 255;
+      const i = (y * W + x) * 4;
+      img.data[i] = img.data[i + 1] = img.data[i + 2] = v;
+      img.data[i + 3] = 255;
+    }
+  }
+  octx.putImageData(img, 0, 0);
+}
+
+function updatePreview() {
+  const canvas = compose();
+  lastBits = toMono(canvas);
+  paintMono(canvas, lastBits);
+  const canPush = state.mode === 'text' || !!state.img;
+  $('#push').disabled = !canPush;
+}
+
+/* ---------- 推送与控制 ---------- */
+$('#push').addEventListener('click', async () => {
+  if (!lastBits) return;
+  const btn = $('#push');
+  const st = $('#push-status');
+  btn.disabled = true;
+  st.textContent = '推送中…整屏刷新约 6 秒';
+  const t0 = performance.now();
+  try {
+    const r = await fetch('/api/push', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/octet-stream' },
+      body: lastBits,
+    });
+    if (!r.ok) throw new Error(await r.text());
+    st.textContent = `已推送 · ${((performance.now() - t0) / 1000).toFixed(1)} 秒`;
+    refreshStatus();
+  } catch (e) {
+    st.textContent = '推送失败：' + e.message;
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+async function control(action) {
+  const st = $('#ctl-status');
+  st.textContent = '执行中…';
+  try {
+    const r = await fetch('/api/control', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: 'action=' + action,
+    });
+    if (!r.ok) throw new Error(await r.text());
+    st.textContent = '完成';
+    refreshStatus();
+  } catch (e) {
+    st.textContent = '失败：' + e.message;
+  }
+}
+
+document.querySelectorAll('[data-action]').forEach((b) => {
+  b.addEventListener('click', () => control(b.dataset.action));
+});
+
+/* ---------- 状态 ---------- */
+const WIFI_TEXT = {
+  idle: '未配置 Wi-Fi', connecting: '正在连接', connected: '已连接', failed: '连接失败',
+};
+
+function fmtUptime(sec) {
+  const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60);
+  return h ? `${h} 小时 ${m} 分` : `${m} 分 ${sec % 60} 秒`;
+}
+
+async function refreshStatus() {
+  try {
+    const j = await (await fetch('/api/status')).json();
+    const badge = $('#badge');
+    if (j.manual) { badge.textContent = '手动画面'; badge.className = 'badge manual'; }
+    else if (j.clock) { badge.textContent = '时钟运行'; badge.className = 'badge on'; }
+    else { badge.textContent = WIFI_TEXT[j.wifi] || j.wifi; badge.className = 'badge'; }
+
+    $('#n-state').textContent = WIFI_TEXT[j.wifi] || j.wifi;
+    $('#n-ip').textContent = j.ip;
+    $('#d-mode').textContent = j.manual ? '手动画面' : (j.clock ? '时钟' : '配网状态页');
+    $('#d-wifi').textContent = WIFI_TEXT[j.wifi] || j.wifi;
+    $('#d-ip').textContent = j.ip;
+    $('#d-mac').textContent = j.mac;
+    $('#d-time').textContent = j.time;
+    $('#d-heap').textContent = Math.round(j.heap / 1024) + ' KB';
+    $('#d-uptime').textContent = fmtUptime(j.uptime);
+  } catch (e) {
+    $('#badge').textContent = '设备离线';
+    $('#badge').className = 'badge';
+  }
+}
+
+/* ---------- Wi-Fi ---------- */
+$('#scan').addEventListener('click', async () => {
+  const st = $('#net-status');
+  st.textContent = '扫描中…';
+  try {
+    const list = await (await fetch('/scan')).json();
+    const sel = $('#ssid');
+    sel.innerHTML = '';
+    for (const ap of list) {
+      const o = document.createElement('option');
+      o.value = ap.ssid;
+      o.textContent = `${ap.ssid}（${ap.rssi} dBm）`;
+      sel.appendChild(o);
+    }
+    st.textContent = `找到 ${list.length} 个网络`;
+  } catch (e) {
+    st.textContent = '扫描失败：' + e.message;
+  }
+});
+
+$('#connect').addEventListener('click', async () => {
+  const ssid = $('#ssid').value;
+  const pass = $('#pass').value;
+  const st = $('#net-status');
+  if (!ssid) { st.textContent = '请先扫描并选择网络'; return; }
+  st.textContent = `正在连接 ${ssid}…`;
+  try {
+    const r = await fetch('/connect', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: 'ssid=' + encodeURIComponent(ssid) + '&pass=' + encodeURIComponent(pass),
+    });
+    st.textContent = await r.text();
+    refreshStatus();
+  } catch (e) {
+    st.textContent = '连接请求失败：' + e.message;
+  }
+});
+
+/* ---------- 交互 ---------- */
+document.querySelectorAll('.tab').forEach((b) => {
+  b.addEventListener('click', () => {
+    document.querySelectorAll('.tab').forEach((x) => x.classList.toggle('active', x === b));
+    document.querySelectorAll('main > section').forEach((s) => {
+      s.hidden = s.id !== 'tab-' + b.dataset.tab;
+    });
+  });
+});
+
+document.querySelectorAll('[data-mode]').forEach((b) => {
+  b.addEventListener('click', () => {
+    state.mode = b.dataset.mode;
+    document.querySelectorAll('[data-mode]').forEach((x) => x.classList.toggle('active', x === b));
+    $('#pane-image').hidden = state.mode !== 'image';
+    $('#pane-text').hidden = state.mode !== 'text';
+    $('#fit-row').hidden = state.mode !== 'image';
+    $('#dither-row').hidden = state.mode !== 'image';
+    $('#thr-row').hidden = state.mode !== 'image';
+    updatePreview();
+  });
+});
+
+document.querySelectorAll('#templates .chip').forEach((b) => {
+  b.addEventListener('click', () => {
+    state.template = b.dataset.tpl;
+    document.querySelectorAll('#templates .chip').forEach((x) => x.classList.toggle('active', x === b));
+    renderFields();
+    updatePreview();
+  });
+});
+
+document.querySelectorAll('#orient button').forEach((b) => {
+  b.addEventListener('click', () => {
+    state.orient = b.dataset.v;
+    document.querySelectorAll('#orient button').forEach((x) => x.classList.toggle('active', x === b));
+    updatePreview();
+  });
+});
+
+document.querySelectorAll('#fit button').forEach((b) => {
+  b.addEventListener('click', () => {
+    state.fit = b.dataset.v;
+    document.querySelectorAll('#fit button').forEach((x) => x.classList.toggle('active', x === b));
+    updatePreview();
+  });
+});
+
+$('#dither').addEventListener('change', (e) => { state.dither = e.target.checked; updatePreview(); });
+$('#invert').addEventListener('change', (e) => { state.invert = e.target.checked; updatePreview(); });
+$('#thr').addEventListener('input', (e) => {
+  state.threshold = +e.target.value;
+  $('#thr-label').textContent = '阈值 ' + state.threshold;
+  updatePreview();
+});
+
+const drop = $('#drop');
+drop.addEventListener('click', () => $('#file').click());
+drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('drag'); });
+drop.addEventListener('dragleave', () => drop.classList.remove('drag'));
+drop.addEventListener('drop', (e) => {
+  e.preventDefault();
+  drop.classList.remove('drag');
+  const f = e.dataTransfer.files[0];
+  if (f) loadFile(f);
+});
+$('#file').addEventListener('change', (e) => {
+  const f = e.target.files[0];
+  if (f) loadFile(f);
+});
+
+function loadFile(file) {
+  const url = URL.createObjectURL(file);
+  const img = new Image();
+  img.onload = () => {
+    state.img = img;
+    URL.revokeObjectURL(url);
+    drop.innerHTML = `已选择：${file.name}<br><small>点击可重新选择</small>`;
+    updatePreview();
+  };
+  img.onerror = () => {
+    URL.revokeObjectURL(url);
+    drop.textContent = '图片读取失败，请换一张';
+  };
+  img.src = url;
+}
+
+renderFields();
+updatePreview();
+refreshStatus();
+setInterval(refreshStatus, 5000);
+</script>
+</body>
+</html>

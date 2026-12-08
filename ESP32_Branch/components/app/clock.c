@@ -79,13 +79,38 @@ void clock_start(void)
     }
 
     localtime_r(&now, &tm);
+    epd_gfx_lock();
     clock_draw(&tm);
     epd_gfx_flush_base();
+    epd_gfx_unlock();
 
     s_last_sec = tm.tm_hour * 3600 + tm.tm_min * 60 + tm.tm_sec;
     s_last_full = now;
     s_ticks = 0U;
     s_running = true;
+}
+
+void clock_refresh(void)
+{
+    if (!s_running) {
+        return;
+    }
+
+    time_t now = time(NULL);
+    struct tm tm;
+
+    if (now <= (time_t)TIME_VALID_THRESHOLD) {
+        return;
+    }
+
+    localtime_r(&now, &tm);
+    epd_gfx_lock();
+    clock_draw(&tm);
+    epd_gfx_flush_base();
+    epd_gfx_unlock();
+
+    s_last_sec = tm.tm_hour * 3600 + tm.tm_min * 60 + tm.tm_sec;
+    s_last_full = now;
 }
 
 void clock_poll(void)
@@ -108,6 +133,7 @@ void clock_poll(void)
     }
     s_last_sec = sec;
 
+    epd_gfx_lock();
     clock_draw(&tm);
 
     if (now - s_last_full >= (time_t)CLOCK_FULL_REFRESH_SEC) {
@@ -116,6 +142,7 @@ void clock_poll(void)
     } else {
         epd_gfx_flush_partial();
     }
+    epd_gfx_unlock();
     s_ticks++;
 }
 

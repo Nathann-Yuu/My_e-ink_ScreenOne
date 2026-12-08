@@ -15,6 +15,7 @@
 #include <stdint.h>
 
 #include "esp_err.h"
+#include "esp_http_server.h"
 #include "esp_wifi_types.h"
 
 typedef enum {
@@ -38,6 +39,9 @@ const char *wifi_prov_state_str(wifi_prov_state_t state);
 bool wifi_prov_connected(void);
 /* 当前 STA IP；未连接时返回 "-"。 */
 const char *wifi_prov_ip(void);
+
+/* 已启动的 HTTP 服务句柄，供其它组件注册额外 API。 */
+httpd_handle_t wifi_prov_httpd(void);
 
 /* 配网热点信息（用于状态页显示）。 */
 const char *wifi_prov_ap_ssid(void);

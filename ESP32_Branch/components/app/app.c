@@ -6,6 +6,7 @@
  * 时间有效即切到时钟页，之后按秒局部刷新。
  */
 #include "app.h"
+#include "app_http.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -28,6 +29,24 @@
 #define TIME_VALID_THRESHOLD 1700000000LL
 
 static const char *TAG = "app";
+
+static volatile bool s_manual;
+static volatile bool s_resume;
+
+bool app_manual_mode(void)
+{
+    return s_manual;
+}
+
+void app_enter_manual(void)
+{
+    s_manual = true;
+}
+
+void app_resume_display(void)
+{
+    s_resume = true;
+}
 
 /**
  * @brief LED 状态指示：
@@ -135,6 +154,12 @@ void app_run(void)
                  esp_err_to_name(err));
     }
 
+    err = app_http_start();
+    if (err != ESP_OK) {
+        ESP_LOGW(TAG, "display HTTP API not started: %s",
+                 esp_err_to_name(err));
+    }
+
     wifi_prov_state_t drawn_state = (wifi_prov_state_t)0xFF;
     bool ntp_started = false;
 
@@ -146,28 +171,51 @@ void app_run(void)
 
     bool clock_logged = false;
     while (true) {
-        if (!clock_running()) {
-            if (wifi_prov_connected() && !ntp_started) {
-                app_start_sntp();
-                ntp_started = true;
-            }
+        if (s_resume) {
+            s_resume = false;
+            s_manual = false;
 
-            if (ntp_started && time(NULL) > (time_t)TIME_VALID_THRESHOLD) {
-                ESP_LOGI(TAG, "time synced, switching to clock page");
-                clock_start();
+            if (time(NULL) > (time_t)TIME_VALID_THRESHOLD) {
+                if (clock_running()) {
+                    clock_refresh();
+                } else {
+                    clock_start();
+                }
                 clock_logged = true;
-                continue;
-            }
-
-            wifi_prov_state_t state = wifi_prov_state();
-            if (state != drawn_state) {
-                app_draw_status(state);
+            } else {
+                app_draw_status(wifi_prov_state());
                 epd_gfx_flush();
-                drawn_state = state;
+                clock_logged = false;
+            }
+            drawn_state = wifi_prov_state();
+        }
+
+        if (!clock_running()) {
+            if (!s_manual) {
+                if (wifi_prov_connected() && !ntp_started) {
+                    app_start_sntp();
+                    ntp_started = true;
+                }
+
+                if (ntp_started && time(NULL) > (time_t)TIME_VALID_THRESHOLD) {
+                    ESP_LOGI(TAG, "time synced, switching to clock page");
+                    clock_start();
+                    clock_logged = true;
+                    continue;
+                }
+
+                wifi_prov_state_t state = wifi_prov_state();
+                if (state != drawn_state) {
+                    app_draw_status(state);
+                    epd_gfx_flush();
+                    drawn_state = state;
+                }
             }
             vTaskDelay(pdMS_TO_TICKS(500));
         } else {
-            clock_poll();
+            if (!s_manual) {
+                clock_poll();
+            }
             if (!clock_logged) {
                 clock_logged = true;
                 ESP_LOGI(TAG, "clock page running");

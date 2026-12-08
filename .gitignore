@@ -21,6 +21,9 @@
 __pycache__/
 *.pyc
 
+# 本地工具配置（如预览用 launch.json）
+.claude/
+
 # 第三方参考资料（PDF / zip / 他人工程，约 43 MB，不纳入版本管理）
 /参考资料/
 

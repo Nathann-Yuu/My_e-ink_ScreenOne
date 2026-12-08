@@ -54,6 +54,14 @@ void epd_gfx_flush(void);
 void epd_gfx_flush_partial(void);
 void epd_gfx_flush_base(void);
 
+/* 事务锁：时钟与 HTTP 推送分属不同任务，用 lock/unlock 包住一次
+ * “绘制 + 刷新”，避免两边同时操作面板。 */
+void epd_gfx_lock(void);
+void epd_gfx_unlock(void);
+
+/* 反转整个 framebuffer（不刷新）。 */
+void epd_gfx_invert(void);
+
 /* 自上次刷新以来 framebuffer 是否有实际变化。 */
 uint8_t epd_gfx_dirty(void);
 

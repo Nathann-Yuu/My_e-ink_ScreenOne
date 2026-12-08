@@ -16,6 +16,9 @@
 #include "epd_cnfont.h"
 #include "epd_font.h"
 
+#include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
+
 #define EPD_GFX_CELL_WIDTH 6U  /* 5x7 字库含 1 列间距 */
 #define EPD_GFX_CELL_HEIGHT 8U
 /* ASCII 在 16 像素高的汉字行里垂直居中，避免与汉字基线错位。 */
@@ -25,6 +28,7 @@ static uint8_t s_framebuffer[EPD_BUFFER_SIZE];
 static epd_rotation_t s_rotation = EPD_ROT_90;
 /* 只有像素真的改变时才置位；flush 成功后清零。 */
 static uint8_t s_dirty = 1U;
+static SemaphoreHandle_t s_lock;
 
 /**
  * @brief 逻辑坐标 -> 面板原生坐标（考虑旋转）。
@@ -60,8 +64,25 @@ static void epd_gfx_to_native(int16_t x, int16_t y, int16_t *nx, int16_t *ny)
  */
 void epd_gfx_init(void)
 {
+    if (s_lock == NULL) {
+        s_lock = xSemaphoreCreateMutex();
+    }
     s_rotation = EPD_ROT_90;
     epd_gfx_clear(EPD_COLOR_WHITE);
+}
+
+void epd_gfx_lock(void)
+{
+    if (s_lock != NULL) {
+        xSemaphoreTake(s_lock, portMAX_DELAY);
+    }
+}
+
+void epd_gfx_unlock(void)
+{
+    if (s_lock != NULL) {
+        xSemaphoreGive(s_lock);
+    }
 }
 
 /**
@@ -461,7 +482,18 @@ int16_t epd_gfx_utf8_width(const char *text, uint8_t scale)
 }
 
 /**
- * @brief framebuffer 自上次刷新以来是否变化过。
+ * @brief 反转整个 framebuffer（不刷新）。
+ */
+void epd_gfx_invert(void)
+{
+    for (uint32_t i = 0U; i < sizeof(s_framebuffer); i++) {
+        s_framebuffer[i] = (uint8_t)~s_framebuffer[i];
+    }
+    s_dirty = 1U;
+}
+
+/**
+ * @brief 自上次刷新以来 framebuffer 是否变化过。
  */
 uint8_t epd_gfx_dirty(void)
 {

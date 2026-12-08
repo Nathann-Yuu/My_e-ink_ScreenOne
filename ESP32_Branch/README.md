@@ -81,6 +81,30 @@ Wi-Fi 获取 IP 后启动 SNTP（`ntp.aliyun.com` / `cn.pool.ntp.org`），时�
 农历转换覆盖 1900–2099 年，数据表由 `Tools/mklunar.py` 生成并逐日校验；
 汉字点阵子集由 `Tools/mkfont.py` 生成，新增农历用字时重新运行即可。
 
+## 网页控制台
+
+浏览器打开设备地址（热点模式 `http://192.168.4.1`，或 STA 模式下的设备 IP），
+页面分四个标签：
+
+- **推送内容**：图片（拖拽/选择，支持适应/填满/拉伸、阈值、抖动、反色）或文字模板
+  （大字、留言、清单、价签、门牌），可切换横屏 250×122 / 竖屏 122×250
+- **显示控制**：局刷、整屏刷新、反转颜色、清屏、回到时钟
+- **网络**：扫描并连接 Wi-Fi
+- **设备**：模式、IP、MAC、当前时间、空闲内存、运行时长
+
+图片和文字都在浏览器端渲染成 250×122 的 1bpp 位图（每行 32 字节，MSB first，
+1 = 黑），再 `POST /api/push`（3904 字节）。设备写入 framebuffer 后整屏刷新，
+约 6.2 秒。推送后进入手动画面模式，时钟停止重绘；点“回到时钟”恢复每秒走时。
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| POST | `/api/push` | 3904 字节 1bpp 位图，整屏刷新 |
+| POST | `/api/control` | `action=partial\|refresh\|invert\|clear\|clock` |
+| GET | `/api/status` | JSON：manual/clock/wifi/time/ip/mac/heap/uptime |
+
+客户端渲染的好处是中文、任意字体和图片都能推，不受设备内置 59 字子集的限制；
+设备只负责位图和刷新。
+
 配网未完成时显示配网提示页；连接状态变化会刷新提示页。
 
 ## 目录结构
@@ -90,13 +114,14 @@ Wi-Fi 获取 IP 后启动 SNTP（`ntp.aliyun.com` / `cn.pool.ntp.org`），时�
 ```text
 ESP32_Branch/
 ├── main/main.c              入口，相当于 Src/Core/main.c
-├── components/app/          应用层：app.c 状态机、clock.c 时钟页
-├── components/bsp/          板级支持：bsp_system.c、bsp_epd_port.c
+├── components/app/          应用层：app.c 状态机、app_http.c 推送 API、clock.c 时钟页
+├── components/bsp/          板级支持：bsp_system.c、bsp_epd_port.c、bsp_led.c
 ├── components/epd/          面板驱动与图形层（从 STM32 分支复用）
 │   ├── epd.c / epd_config.h
 │   ├── epd_gfx.c
 │   ├── epd_font.c / epd_cnfont.c
-├── components/wifi_prov/    Wi-Fi 配网：SoftAP + HTTP + 串口命令 + NVS
+├── components/wifi_prov/    Wi-Fi 配网与网页：SoftAP + HTTP + 串口命令 + NVS
+│   └── web_page.html        控制台页面（CMake EMBED_FILES 打包）
 ├── CMakeLists.txt
 └── sdkconfig.defaults       4 MB Flash、1.5 MB 应用分区、8 KB main 栈
 ```
@@ -124,7 +149,10 @@ idf.py -p COM10 build flash monitor
 - ESP32 侧 EPD 驱动、图形层、配网、农历与时钟页代码已完成，编译通过并烧录运行。
 - 串口配网为交互式：`wifi_scan` → 选编号 → 输密码；板载 LED 接入状态指示。
 - 时钟页已去掉所有装饰标签，日期数字与汉字垂直居中，并增加农历显示。
+- 新增网页控制台：图片/文字模板推送、局刷/全刷/反色/清屏/回到时钟、网络与设备信息。
+- 推送后进入手动画面模式；网页端把内容渲染成 1bpp，设备只负责写屏。
 - 自动下载可用：`esptool --before default-reset` 无需按 BOOT（需先关闭串口监视器）。
 - 修复 100 Hz tick 下 `pdMS_TO_TICKS(1)=0` 导致全刷期间触发任务看门狗的问题。
+- BUSY 采样延时由 10 ms 调整为 50 ms，整屏刷新会完整等待约 6.2 秒再返回。
 - 应用固件约 937 KB，1.5 MB 分区剩余约 39%。
 - 面板最终显示效果仍需使用者目视确认。

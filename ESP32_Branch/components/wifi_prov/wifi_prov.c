@@ -4,8 +4,6 @@
  */
 #include "wifi_prov.h"
 
-#include "web_page.h"
-
 #include <ctype.h>
 #include <stdbool.h>
 #include <stdio.h>
@@ -39,6 +37,10 @@
 #define TIME_VALID_THRESHOLD 1600000000LL /* 2020-09；用于判断 SNTP 是否已对时 */
 
 static const char *TAG = "wifi";
+
+/* 由 CMake EMBED_FILES 打包的网页。 */
+extern const uint8_t web_page_html_start[] asm("_binary_web_page_html_start");
+extern const uint8_t web_page_html_end[] asm("_binary_web_page_html_end");
 
 static volatile wifi_prov_state_t s_state = WIFI_PROV_IDLE;
 static char s_ip[16] = "-";
@@ -272,8 +274,10 @@ static void wifi_event_handler(void *arg, esp_event_base_t base,
 
 static esp_err_t root_get(httpd_req_t *req)
 {
+    size_t len = (size_t)(web_page_html_end - web_page_html_start);
+
     httpd_resp_set_type(req, "text/html");
-    return httpd_resp_send(req, s_setup_page, HTTPD_RESP_USE_STRLEN);
+    return httpd_resp_send(req, (const char *)web_page_html_start, len);
 }
 
 static esp_err_t scan_get(httpd_req_t *req)
@@ -393,7 +397,7 @@ static esp_err_t status_get(httpd_req_t *req)
 static esp_err_t start_httpd(void)
 {
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
-    config.max_uri_handlers = 8;
+    config.max_uri_handlers = 12;
 
     esp_err_t err = httpd_start(&s_httpd, &config);
     if (err != ESP_OK) {
@@ -760,6 +764,11 @@ bool wifi_prov_connected(void)
 const char *wifi_prov_ip(void)
 {
     return s_ip;
+}
+
+httpd_handle_t wifi_prov_httpd(void)
+{
+    return s_httpd;
 }
 
 const char *wifi_prov_ap_ssid(void)
