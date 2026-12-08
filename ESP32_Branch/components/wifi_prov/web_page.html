@@ -48,6 +48,7 @@ textarea{min-height:64px;resize:vertical}
 .preview-wrap{background:#dde1e6;border-radius:12px;padding:8px;display:flex;justify-content:center;min-width:0}
 canvas#preview{display:block;width:100%;max-width:400px;height:auto;background:#fff;border-radius:3px;border:1px solid #c6ccd4;image-rendering:pixelated;touch-action:none;cursor:grab}
 canvas#preview.dragging{cursor:grabbing}
+canvas#preview.locked{cursor:default}
 .btn{width:100%;border:0;border-radius:10px;padding:11px 12px;font:600 15px inherit;background:var(--accent);color:#fff;cursor:pointer}
 .btn:disabled{opacity:.5;cursor:default}
 .btn.secondary{background:#e6e9ee;color:var(--ink);font-weight:500}
@@ -214,6 +215,12 @@ input[type=range]:disabled{opacity:.45}
               <path d="M3 10h14" stroke-dasharray="2 2.4"/>
               <path d="M5.5 8.2 10 3.4l4.5 4.8z" fill="currentColor" stroke="none"/>
               <path d="M5.5 11.8 10 16.6l4.5-4.8z" fill="currentColor" stroke="none"/>
+            </svg>
+          </button>
+          <button type="button" class="icon-btn" id="lock-drag" title="锁定拖动" aria-label="锁定拖动" aria-pressed="false">
+            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="4.6" y="9" width="10.8" height="7.4" rx="1.6"/>
+              <path d="M7.2 9V6.6a2.8 2.8 0 0 1 5.6 0V9"/>
             </svg>
           </button>
         </div>
@@ -420,6 +427,7 @@ const state = {
   flipV: false,
   panX: 0,
   panY: 0,
+  locked: false,
   gray: false,
   img: null,
   work: null,
@@ -443,13 +451,26 @@ const TEMPLATES = {
   big: {
     name: '大字',
     fields: [
-      { k: 'text', label: '文字', value: '保持安静', placeholder: '1-6 个字' },
+      { k: 'text', label: '文字（可多行）', value: '保持安静', multiline: true, placeholder: '回车换行，可输入多行' },
     ],
     render(ctx, w, h, f, k) {
-      const text = (f.text || ' ').trim() || ' ';
-      fitText(ctx, text, w - 16, h - 12, 700, 84 * k, 12);
+      const raw = (f.text || '').replace(/\r/g, '');
+      const lines = raw.split('\n');
+      while (lines.length > 1 && lines[lines.length - 1] === '') lines.pop();
+      const maxW = w - 16, maxH = h - 12;
+      let size = Math.max(12, Math.floor(84 * k));
+      let lh = size * 1.18;
+      for (; size >= 12; size -= 2) {
+        ctx.font = `700 ${size}px ${font()}`;
+        lh = size * 1.18;
+        const widest = Math.max(...lines.map((s) => ctx.measureText(s).width));
+        if (widest <= maxW && lines.length * lh <= maxH) break;
+      }
       ctx.textAlign = 'center';
-      drawInkMiddle(ctx, text, w / 2, h / 2);
+      const top = (h - lines.length * lh) / 2;
+      for (let i = 0; i < lines.length; i++) {
+        drawInkMiddle(ctx, lines[i], w / 2, top + lh * (i + 0.5));
+      }
     },
   },
   note: {
@@ -837,9 +858,11 @@ function updatePreview() {
   $('#preview-note').textContent = grayMode
     ? '当前是灰度预览（仅用于看明暗）；实际推送仍按抖动转成黑白。'
     : '预览就是实际发送的 1bpp 像素；推送后设备整屏刷新约 6 秒。';
-  $('#fit-info').textContent = state.mode === 'image'
-    ? (state.fitInfo || '拖动预览可调整照片位置')
-    : '拖动预览可调整文字位置；图标按钮可居中与翻转';
+  $('#fit-info').textContent = state.locked
+    ? '预览拖动已锁定，图标按钮仍可居中与翻转'
+    : state.mode === 'image'
+      ? (state.fitInfo || '拖动预览可调整照片位置')
+      : '拖动预览可调整文字位置；图标按钮可居中与翻转';
   const canPush = state.mode === 'text' || !!state.img;
   $('#push').disabled = !canPush;
 }
@@ -1071,7 +1094,22 @@ $('#align-v').addEventListener('click', () => { state.panY = 0; updatePreview();
 /* 拖动预览平移内容：竖屏时预览被旋转 90°，拖拽方向要换算到源画布。 */
 const previewCanvas = $('#preview');
 let dragState = null;
+$('#lock-drag').addEventListener('click', () => {
+  state.locked = !state.locked;
+  const btn = $('#lock-drag');
+  btn.classList.toggle('active', state.locked);
+  btn.setAttribute('aria-pressed', state.locked ? 'true' : 'false');
+  btn.title = state.locked ? '解锁拖动' : '锁定拖动';
+  btn.setAttribute('aria-label', btn.title);
+  previewCanvas.classList.toggle('locked', state.locked);
+  if (state.locked) {
+    dragState = null;
+    previewCanvas.classList.remove('dragging');
+  }
+  updatePreview();
+});
 previewCanvas.addEventListener('pointerdown', (e) => {
+  if (state.locked) return;
   if (state.mode !== 'text' && !(state.mode === 'image' && state.img)) return;
   const r = previewCanvas.getBoundingClientRect();
   dragState = {
