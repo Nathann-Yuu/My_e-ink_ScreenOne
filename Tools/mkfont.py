@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate Src/EPD/epd_cnfont.c from a TrueType/OpenType font.
+"""Generate STM32G4_Branch/Src/EPD/epd_cnfont.c from a TrueType/OpenType font.
 
 The firmware has no room for a full GB2312 font (6763 x 32 B > 128 KB), so the
 font is a subset: only the characters listed here are baked in.  Re-run this
@@ -15,6 +15,8 @@ from __future__ import annotations
 
 import argparse
 from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
 
 try:
     from PIL import Image, ImageDraw, ImageFont
@@ -125,7 +127,7 @@ def main() -> None:
     ap.add_argument("--font", default="C:/Windows/Fonts/simsun.ttc")
     ap.add_argument("--size", type=int, default=16)
     ap.add_argument("--out", type=Path,
-                    default=Path("Src/EPD/epd_cnfont.c"))
+                    default=REPO_ROOT / "STM32G4_Branch/Src/EPD/epd_cnfont.c")
     args = ap.parse_args()
 
     text = args.charset_file.read_text(encoding="utf-8") if args.charset_file else args.chars
