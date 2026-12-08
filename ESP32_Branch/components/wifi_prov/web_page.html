@@ -6,79 +6,92 @@
 <title>ScreenOne 控制台</title>
 <style>
 :root{
-  --bg:#f5f6f8;--card:#fff;--ink:#1f2329;--muted:#7a808a;--line:#e8eaee;
-  --accent:#0f766e;--accent-soft:#e6f4f1;
+  --bg:#d7dde5;--card:#f2f5f8;--ink:#22262b;--muted:#646c76;--line:#c9d0d9;
+  --accent:#0f766e;--accent-soft:#dff0ec;
 }
-*{box-sizing:border-box}
-html{scrollbar-gutter:stable}
-body{margin:0;background:var(--bg);color:var(--ink);overflow-y:scroll;
-  font:15px/1.55 "Microsoft YaHei","PingFang SC","Noto Sans CJK SC",sans-serif}
-.wrap{width:100%;max-width:1120px;margin:0 auto;padding:18px 16px 48px}
-header{display:flex;align-items:center;justify-content:space-between;margin:8px 0 16px;gap:12px}
-h1{font-size:20px;margin:0;letter-spacing:.5px}
-.sub{color:var(--muted);font-size:12px;margin-top:2px}
-.badge{font-size:12px;padding:6px 11px;border-radius:999px;background:#eceef2;color:var(--muted);white-space:nowrap}
+*{box-sizing:border-box;scrollbar-width:thin}
+[hidden]{display:none!important}
+html,body{height:100%}
+body{margin:0;color:var(--ink);overflow:hidden;
+  background:linear-gradient(180deg,#dce2e9,#cfd6de);
+  font:14px/1.5 "Microsoft YaHei","PingFang SC","Noto Sans CJK SC",sans-serif}
+.wrap{height:100%;max-width:1240px;margin:0 auto;padding:10px 16px 12px;display:flex;flex-direction:column;gap:8px}
+header{display:flex;align-items:center;justify-content:space-between;gap:12px}
+h1{font-size:18px;margin:0;letter-spacing:.3px}
+.sub{display:none}
+.badge{font-size:12px;padding:5px 11px;border-radius:999px;background:#dfe3e8;color:var(--muted);white-space:nowrap}
 .badge.on{background:var(--accent-soft);color:var(--accent)}
-.badge.manual{background:#fdf0e3;color:#a16207}
-.tabs{display:flex;gap:4px;background:#eceef2;border-radius:14px;padding:4px;margin-bottom:16px}
-.tab{flex:1;border:0;background:transparent;padding:9px 6px;border-radius:10px;font:inherit;color:var(--muted);cursor:pointer}
-.tab.active{background:#fff;color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.08)}
-.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;margin-bottom:14px}
-.card h2{font-size:15px;margin:0 0 12px}
-.choices{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-.choice{border:1px solid var(--line);background:#fafbfc;border-radius:14px;padding:14px;text-align:left;font:inherit;cursor:pointer;color:var(--ink)}
+.badge.manual{background:#f6e8d6;color:#8a5a11}
+.tabs{display:flex;gap:4px;background:#c7ced7;border-radius:12px;padding:3px}
+.tab{flex:1;border:0;background:transparent;padding:7px 6px;border-radius:9px;font:inherit;color:var(--muted);cursor:pointer}
+.tab.active{background:var(--card);color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.07)}
+main{flex:1;min-height:0}
+main>section{height:100%}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px;min-width:0}
+.card h2{font-size:14px;margin:0 0 8px}
+.choices{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.choice{border:1px solid var(--line);background:#fafbfc;border-radius:11px;padding:7px 12px;text-align:left;font:inherit;cursor:pointer;color:var(--ink)}
 .choice.active{border-color:var(--accent);background:var(--accent-soft)}
-.choice b{display:block;font-size:16px;margin-bottom:3px}
-.choice small{color:var(--muted)}
-.chips{display:flex;gap:8px;flex-wrap:wrap}
-.chip{border:1px solid var(--line);background:#fff;border-radius:999px;padding:7px 14px;font:inherit;cursor:pointer;color:var(--ink)}
+.choice b{display:block;font-size:15px;margin-bottom:1px}
+.choice small{color:var(--muted);font-size:12px}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chip{border:1px solid var(--line);background:#fbfcfd;border-radius:999px;padding:5px 12px;font:inherit;font-size:13px;cursor:pointer;color:var(--ink)}
 .chip.active{background:var(--ink);color:#fff;border-color:var(--ink)}
-label.field{display:block;margin-top:10px}
-label.field span{display:block;font-size:12px;color:var(--muted);margin-bottom:4px}
-input[type=text],textarea,select{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:10px;font:inherit;background:#fafbfc;color:var(--ink)}
-textarea{min-height:76px;resize:vertical}
-.seg{display:flex;background:#eceef2;border-radius:10px;padding:3px;gap:3px}
-.seg button{flex:1;border:0;background:transparent;padding:8px 4px;border-radius:8px;font:inherit;color:var(--muted);cursor:pointer;white-space:nowrap}
-.seg button.active{background:#fff;color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.06)}
-.preview-wrap{background:#e9ebef;border-radius:14px;padding:14px;display:flex;justify-content:center;min-width:0}
-canvas#preview{display:block;width:100%;max-width:500px;height:auto;background:#fff;border-radius:4px;border:1px solid #cfd4db;image-rendering:pixelated}
-.btn{width:100%;border:0;border-radius:12px;padding:14px;font:600 16px inherit;background:var(--accent);color:#fff;cursor:pointer}
-.btn:disabled{opacity:.55;cursor:default}
-.btn.secondary{background:#eef0f3;color:var(--ink);font-weight:500}
-.grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-.hint{color:var(--muted);font-size:13px;margin:8px 0 0}
-.status{font-size:13px;color:var(--muted);margin-top:10px;min-height:18px}
-.row{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:12px;flex-wrap:wrap}
+label.field{display:block;margin-top:8px}
+label.field span{display:block;font-size:12px;color:var(--muted);margin-bottom:3px}
+input[type=text],textarea,select{width:100%;padding:8px 11px;border:1px solid var(--line);border-radius:9px;font:inherit;background:#fbfcfd;color:var(--ink)}
+textarea{min-height:64px;resize:vertical}
+.seg{display:flex;background:#e3e7ec;border-radius:9px;padding:3px;gap:3px}
+.seg button{flex:1;border:0;background:transparent;padding:6px 4px;border-radius:7px;font:inherit;font-size:13px;color:var(--muted);cursor:pointer;white-space:nowrap}
+.seg button.active{background:#fbfcfd;color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.06)}
+.preview-wrap{background:#dde1e6;border-radius:12px;padding:8px;display:flex;justify-content:center;min-width:0}
+canvas#preview{display:block;width:100%;max-width:440px;height:auto;background:#fff;border-radius:3px;border:1px solid #c6ccd4;image-rendering:pixelated}
+.btn{width:100%;border:0;border-radius:10px;padding:11px 12px;font:600 15px inherit;background:var(--accent);color:#fff;cursor:pointer}
+.btn:disabled{opacity:.5;cursor:default}
+.btn.secondary{background:#e6e9ee;color:var(--ink);font-weight:500}
+.btn.mini{padding:8px 6px;font-size:12.5px;border-radius:9px}
+.hint{color:var(--muted);font-size:12px;margin:4px 0 0}
+.status{font-size:12.5px;color:var(--muted);margin-top:6px;min-height:16px}
+.row{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:6px;flex-wrap:wrap}
 .row:first-of-type{margin-top:0}
-input[type=range]{width:100%;accent-color:var(--accent)}
-.check{display:flex;align-items:center;gap:8px;font-size:14px}
-#drop{border:1.5px dashed #cfd4db;border-radius:12px;padding:22px;text-align:center;color:var(--muted);cursor:pointer;transition:border-color .15s,background .15s}
+input[type=range]{width:100%;accent-color:var(--accent);margin:2px 0}
+.check{display:flex;align-items:center;gap:7px;font-size:13px}
+#drop{border:1.5px dashed #c6ccd4;border-radius:10px;padding:9px;text-align:center;color:var(--muted);cursor:pointer;font-size:13px;transition:border-color .15s,background .15s}
 #drop.drag{border-color:var(--accent);background:var(--accent-soft)}
-.kv{display:flex;justify-content:space-between;gap:16px;padding:9px 0;border-bottom:1px solid var(--line);font-size:14px}
-.kv:last-child{border:0}
+.kv{display:flex;justify-content:space-between;gap:16px;padding:7px 0;border-bottom:1px solid var(--line);font-size:13.5px}
+.kv:last-of-type{border:0}
 .kv span{color:var(--muted)}
 .kv b{font-weight:500;text-align:right;word-break:break-all}
-.push-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(380px,460px);gap:16px;align-items:start}
-.push-left{grid-column:1}
-.push-right{grid-column:2;position:sticky;top:16px}
-.block + .block{margin-top:18px;padding-top:16px;border-top:1px solid var(--line)}
-.mini-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-.btn.mini{padding:10px 8px;font-size:13px;border-radius:10px}
-#pane-text{margin-top:16px}
-.src-box{margin-bottom:12px}
-.src-label{font-size:12px;color:var(--muted);margin-bottom:6px}
-#src-preview{display:block;width:100%;max-height:150px;object-fit:contain;background:#f2f4f7;border:1px solid var(--line);border-radius:10px}
-.tools-grid{display:grid;grid-template-columns:1fr 1fr;gap:4px 18px}
+.push-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(350px,430px);gap:14px;height:100%;align-items:stretch}
+.push-left{grid-column:1;overflow:auto}
+.push-right{grid-column:2;overflow:auto}
+.block+.block{margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
+.opt-grid{display:grid;grid-template-columns:1fr 1fr;gap:9px 14px}
+.cap{display:block;font-size:12px;color:var(--muted);margin-bottom:3px}
+.mini-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.src-box{display:flex;align-items:center;gap:10px;margin-bottom:8px}
+.src-label{font-size:12px;color:var(--muted);white-space:nowrap}
+#src-preview{display:block;flex:1;min-width:0;max-height:74px;object-fit:contain;background:#eceff2;border:1px solid var(--line);border-radius:8px}
+.tools-grid{display:grid;grid-template-columns:1fr 1fr;gap:0 26px}
 .tools-grid .row{margin-top:0}
-.tools-grid input[type=range]{margin-bottom:6px}
-.two-col{display:grid;grid-template-columns:1fr 1fr;gap:16px;align-items:start}
+.tools-grid input[type=range]{margin-bottom:2px}
+.tool-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:6px}
+.font-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:5px;margin-top:4px}
+.font-btn{border:1px solid var(--line);background:#fafbfc;border-radius:8px;padding:5px 3px;font-size:13px;cursor:pointer;color:var(--ink);line-height:1.2}
+.font-btn.active{border-color:var(--accent);background:var(--accent-soft);color:var(--accent)}
+.two-col{display:grid;grid-template-columns:1fr 1fr;gap:14px;height:100%;align-items:start}
+.two-col .card{max-height:100%;overflow:auto}
 @media(max-width:900px){
-  .push-grid{display:flex;flex-direction:column}
-  .push-right{position:static}
-  .two-col{display:block}
+  body{overflow:auto}
+  .wrap{height:auto}
+  main>section{height:auto}
+  .push-grid{display:flex;flex-direction:column;height:auto}
+  .two-col{display:block;height:auto}
 }
 @media(max-width:620px){
   .tools-grid{grid-template-columns:1fr}
+  .opt-grid{grid-template-columns:1fr}
+  .font-grid{grid-template-columns:repeat(3,1fr)}
 }
 </style>
 </head>
@@ -116,39 +129,48 @@ input[type=range]{width:100%;accent-color:var(--accent)}
             <button class="chip" data-tpl="price">价签</button>
             <button class="chip" data-tpl="plate">门牌</button>
           </div>
-          <label class="field"><span>字体（本地字体）</span><select id="font"></select></label>
+          <span class="cap" style="margin-top:10px">字体（本机字体，点击选择）</span>
+          <div class="font-grid" id="font-grid"></div>
           <div id="tpl-fields"></div>
         </div>
       </section>
 
       <section class="block">
         <h2>排版</h2>
-        <div class="row"><span>方向</span>
-          <div class="seg" id="orient">
-            <button data-v="land" class="active">横屏 250×122</button>
-            <button data-v="port">竖屏 122×250</button>
+        <div class="opt-grid">
+          <div>
+            <span class="cap">方向</span>
+            <div class="seg" id="orient">
+              <button data-v="land" class="active">横屏 250×122</button>
+              <button data-v="port">竖屏 122×250</button>
+            </div>
+          </div>
+          <div id="fit-row">
+            <span class="cap">缩放</span>
+            <div class="seg" id="fit">
+              <button data-v="contain" class="active">适应</button>
+              <button data-v="cover">填满</button>
+              <button data-v="stretch">拉伸</button>
+            </div>
+          </div>
+          <div id="dither-row">
+            <span class="cap">抖动</span>
+            <div class="seg" id="dither">
+              <button data-v="fs" class="active">误差扩散</button>
+              <button data-v="bayer">网点</button>
+              <button data-v="none">关闭</button>
+            </div>
+          </div>
+          <div style="align-self:end">
+            <label class="check"><input type="checkbox" id="invert"> 反色</label>
           </div>
         </div>
-        <div class="row" id="fit-row"><span>缩放</span>
-          <div class="seg" id="fit">
-            <button data-v="contain" class="active">适应</button>
-            <button data-v="cover">填满</button>
-            <button data-v="stretch">拉伸</button>
-          </div>
-        </div>
-        <div class="row" id="dither-row"><span>抖动</span>
-          <div class="seg" id="dither">
-            <button data-v="fs" class="active">误差扩散</button>
-            <button data-v="bayer">网点</button>
-            <button data-v="none">关闭</button>
-          </div>
-        </div>
-        <div class="row"><label class="check"><input type="checkbox" id="invert"> 反色（预览会同步变化）</label></div>
+        <p class="hint" id="fit-info"></p>
       </section>
 
       <section class="block" id="image-tools">
         <h2>图片处理</h2>
-        <p class="hint" style="margin-top:0">彩色图片按亮度自动转黑白。</p>
+        <p class="hint" style="margin-top:0">彩色图片按亮度转黑白；设备为黑白屏，灰度靠抖动模拟。</p>
         <div class="tools-grid">
           <div>
             <div class="row"><span>亮度</span><span class="hint" id="bright-label" style="margin:0">0</span></div>
@@ -167,7 +189,10 @@ input[type=range]{width:100%;accent-color:var(--accent)}
             <input type="range" id="thr" min="0" max="255" value="128">
           </div>
         </div>
-        <button class="btn secondary" id="auto-contrast" style="margin-top:8px">自动对比度</button>
+        <div class="tool-actions">
+          <button class="btn secondary mini" id="auto-contrast">自动对比度</button>
+          <button class="btn secondary mini" id="reset-img">重置图片处理</button>
+        </div>
         <div class="row"><span>旋转</span>
           <div class="seg" id="rotate">
             <button data-v="0" class="active">0°</button>
@@ -179,8 +204,8 @@ input[type=range]{width:100%;accent-color:var(--accent)}
         <div class="row">
           <label class="check"><input type="checkbox" id="fliph"> 水平翻转</label>
           <label class="check"><input type="checkbox" id="flipv"> 垂直翻转</label>
+          <label class="check"><input type="checkbox" id="gray"> 灰度预览</label>
         </div>
-        <button class="btn secondary" id="reset-img" style="margin-top:12px">重置图片处理</button>
       </section>
     </div>
 
@@ -191,9 +216,11 @@ input[type=range]{width:100%;accent-color:var(--accent)}
         <img id="src-preview" alt="原图预览">
       </div>
       <div class="preview-wrap"><canvas id="preview" width="250" height="122"></canvas></div>
-      <p class="hint">预览就是实际发送的 1bpp 像素；推送后设备整屏刷新约 6 秒。</p>
-      <button class="btn" id="push">推送到屏幕</button>
-      <button class="btn secondary" id="push-clock" style="margin-top:10px">回到时钟页（首页）</button>
+      <p class="hint" id="preview-note">预览就是实际发送的 1bpp 像素；推送后设备整屏刷新约 6 秒。</p>
+      <div class="tool-actions">
+        <button class="btn" id="push">推送到屏幕</button>
+        <button class="btn secondary" id="push-clock">回到时钟页</button>
+      </div>
       <div class="status" id="push-status"></div>
 
       <section class="block">
@@ -250,8 +277,11 @@ const FONT_LIST = [
   { name: '楷体', css: 'KaiTi,"Kaiti SC",STKaiti,serif' },
   { name: '仿宋', css: 'FangSong,"FangSong SC",STFangsong,serif' },
   { name: '等线', css: 'DengXian,"DengXian SC",sans-serif' },
+  { name: '幼圆', css: 'YouYuan,"YouYuan SC",sans-serif' },
   { name: 'Arial', css: 'Arial,Helvetica,sans-serif' },
+  { name: 'Times', css: '"Times New Roman",Times,serif' },
   { name: 'Georgia', css: 'Georgia,"Times New Roman",serif' },
+  { name: 'Consolas', css: 'Consolas,"Courier New",monospace' },
 ];
 const $ = (s) => document.querySelector(s);
 
@@ -270,8 +300,10 @@ const state = {
   rotate: 0,
   flipH: false,
   flipV: false,
+  gray: false,
   img: null,
   work: null,
+  fitInfo: '',
   fields: {},
 };
 const font = () => FONT_LIST[state.font].css;
@@ -455,6 +487,7 @@ function prepareImage() {
 function drawImage(ctx, w, h) {
   ctx.fillStyle = '#fff';
   ctx.fillRect(0, 0, w, h);
+  state.fitInfo = '';
   if (!state.img) {
     ctx.fillStyle = '#9aa1ab';
     ctx.textAlign = 'center';
@@ -470,10 +503,15 @@ function drawImage(ctx, w, h) {
     const r = Math.min(w / iw, h / ih);
     dw = iw * r; dh = ih * r;
     dx = (w - dw) / 2; dy = (h - dh) / 2;
+    state.fitInfo = `适应：缩放 ${Math.round(r * 100)}%` +
+      (dw < w - 0.5 || dh < h - 0.5 ? ' · 两侧留白' : ' · 刚好铺满');
   } else if (state.fit === 'cover') {
     const r = Math.max(w / iw, h / ih);
     sw = w / r; sh = h / r;
     sx = (iw - sw) / 2; sy = (ih - sh) / 2;
+    state.fitInfo = `填满：缩放 ${Math.round(r * 100)}% · 裁切超出部分`;
+  } else {
+    state.fitInfo = '拉伸：铺满整个屏幕，比例会变形';
   }
   ctx.drawImage(src, sx, sy, sw, sh, dx, dy, dw, dh);
 }
@@ -589,10 +627,28 @@ function paintMono(canvas, bits) {
   octx.putImageData(img, 0, 0);
 }
 
+function paintGray(canvas) {
+  const octx = canvas.getContext('2d');
+  const d = octx.getImageData(0, 0, W, H);
+  const a = d.data;
+  for (let i = 0; i < a.length; i += 4) {
+    const v = adjustLum(0.299 * a[i] + 0.587 * a[i + 1] + 0.114 * a[i + 2]);
+    a[i] = a[i + 1] = a[i + 2] = v;
+    a[i + 3] = 255;
+  }
+  octx.putImageData(d, 0, 0);
+}
+
 function updatePreview() {
   const canvas = compose();
   lastBits = toMono(canvas);
-  paintMono(canvas, lastBits);
+  const grayMode = state.mode === 'image' && state.gray;
+  if (grayMode) paintGray(canvas);
+  else paintMono(canvas, lastBits);
+  $('#preview-note').textContent = grayMode
+    ? '当前是灰度预览（仅用于看明暗）；实际推送仍按抖动转成黑白。'
+    : '预览就是实际发送的 1bpp 像素；推送后设备整屏刷新约 6 秒。';
+  $('#fit-info').textContent = state.mode === 'image' ? (state.fitInfo || '') : '';
   const canPush = state.mode === 'text' || !!state.img;
   $('#push').disabled = !canPush;
 }
@@ -795,6 +851,7 @@ document.querySelectorAll('#rotate button').forEach((b) => {
 });
 $('#fliph').addEventListener('change', (e) => { state.flipH = e.target.checked; updatePreview(); });
 $('#flipv').addEventListener('change', (e) => { state.flipV = e.target.checked; updatePreview(); });
+$('#gray').addEventListener('change', (e) => { state.gray = e.target.checked; updatePreview(); });
 
 $('#reset-img').addEventListener('click', () => {
   state.brightness = 0; state.contrast = 1; state.gamma = 1;
@@ -867,16 +924,19 @@ $('#auto-contrast').addEventListener('click', () => {
 
 $('#dev-refresh').addEventListener('click', refreshStatus);
 
-const fontSel = $('#font');
+const fontGrid = $('#font-grid');
 FONT_LIST.forEach((f, i) => {
-  const o = document.createElement('option');
-  o.value = i;
-  o.textContent = f.name;
-  fontSel.appendChild(o);
-});
-fontSel.addEventListener('change', () => {
-  state.font = +fontSel.value;
-  updatePreview();
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'font-btn' + (i === state.font ? ' active' : '');
+  b.style.fontFamily = f.css;
+  b.textContent = f.name + ' 永';
+  b.addEventListener('click', () => {
+    state.font = i;
+    fontGrid.querySelectorAll('.font-btn').forEach((x) => x.classList.toggle('active', x === b));
+    updatePreview();
+  });
+  fontGrid.appendChild(b);
 });
 
 const drop = $('#drop');
