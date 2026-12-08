@@ -46,7 +46,8 @@ textarea{min-height:64px;resize:vertical}
 .seg button{flex:1;border:0;background:transparent;padding:6px 4px;border-radius:7px;font:inherit;font-size:13px;color:var(--muted);cursor:pointer;white-space:nowrap}
 .seg button.active{background:#fbfcfd;color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.06)}
 .preview-wrap{background:#dde1e6;border-radius:12px;padding:8px;display:flex;justify-content:center;min-width:0}
-canvas#preview{display:block;width:100%;max-width:400px;height:auto;background:#fff;border-radius:3px;border:1px solid #c6ccd4;image-rendering:pixelated}
+canvas#preview{display:block;width:100%;max-width:400px;height:auto;background:#fff;border-radius:3px;border:1px solid #c6ccd4;image-rendering:pixelated;touch-action:none;cursor:grab}
+canvas#preview.dragging{cursor:grabbing}
 .btn{width:100%;border:0;border-radius:10px;padding:11px 12px;font:600 15px inherit;background:var(--accent);color:#fff;cursor:pointer}
 .btn:disabled{opacity:.5;cursor:default}
 .btn.secondary{background:#e6e9ee;color:var(--ink);font-weight:500}
@@ -57,6 +58,12 @@ canvas#preview{display:block;width:100%;max-width:400px;height:auto;background:#
 .row:first-of-type{margin-top:0}
 input[type=range]{width:100%;accent-color:var(--accent);margin:2px 0}
 .check{display:flex;align-items:center;gap:7px;font-size:13px}
+.icon-row{display:flex;align-items:center;gap:8px;margin-top:10px}
+.icon-btn{width:36px;height:36px;padding:0;border:1px solid var(--line);background:#fbfcfd;border-radius:9px;color:var(--ink);display:flex;align-items:center;justify-content:center;cursor:pointer}
+.icon-btn:hover{border-color:#aeb6c0}
+.icon-btn.active{background:var(--accent-soft);border-color:var(--accent);color:var(--accent)}
+.icon-btn:disabled{opacity:.4;cursor:default}
+.icon-btn svg{width:20px;height:20px;display:block}
 #drop{border:1.5px dashed #c6ccd4;border-radius:10px;padding:9px;text-align:center;color:var(--muted);cursor:pointer;font-size:13px;transition:border-color .15s,background .15s}
 #drop.drag{border-color:var(--accent);background:var(--accent-soft)}
 .kv{display:flex;justify-content:space-between;gap:16px;padding:7px 0;border-bottom:1px solid var(--line);font-size:13.5px}
@@ -142,11 +149,12 @@ input[type=range]:disabled{opacity:.45}
             <button class="chip" data-tpl="price">价签</button>
             <button class="chip" data-tpl="plate">门牌</button>
           </div>
-          <label class="field"><span>字体（下拉选择；可读取本机字体）</span>
+          <label class="field"><span>字体（自动列出本机已安装字体）</span>
             <select id="font-select"></select>
           </label>
           <button type="button" id="font-load" class="chip" style="margin-top:6px">读取本机字体</button>
-          <input type="text" id="font-custom" placeholder="输入已安装字体名称，如 霞鹜文楷" hidden>
+          <input type="text" id="font-custom" list="font-names" placeholder="输入已安装字体名称，如 霞鹜文楷" hidden>
+          <datalist id="font-names"></datalist>
           <p class="hint" id="font-hint" style="margin-top:4px"></p>
           <div id="tpl-fields"></div>
         </div>
@@ -188,10 +196,37 @@ input[type=range]:disabled{opacity:.45}
             </div>
           </div>
         </div>
-        <div class="row" id="flips-row" style="justify-content:flex-start;gap:24px;margin-top:10px">
-          <label class="check"><input type="checkbox" id="fliph"> 水平翻转</label>
-          <label class="check"><input type="checkbox" id="flipv"> 垂直翻转</label>
+        <div class="icon-row" id="flips-row">
+          <button type="button" class="icon-btn" id="align-v" title="垂直居中" aria-label="垂直居中">
+            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M3 10h14" stroke-dasharray="2 2.4"/>
+              <path d="M10 2.8v4.4M7.8 5l2.2 2.2L12.2 5"/>
+              <path d="M10 17.2v-4.4M7.8 15l2.2-2.2 2.2 2.2"/>
+            </svg>
+          </button>
+          <button type="button" class="icon-btn" id="align-h" title="水平居中" aria-label="水平居中">
+            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M10 3v14" stroke-dasharray="2 2.4"/>
+              <path d="M2.8 10h4.4M5 7.8l-2.2 2.2L5 12.2"/>
+              <path d="M17.2 10h-4.4M15 7.8l2.2 2.2L15 12.2"/>
+            </svg>
+          </button>
+          <button type="button" class="icon-btn" id="fliph" title="水平翻转" aria-label="水平翻转" aria-pressed="false">
+            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M10 3v14" stroke-dasharray="2 2.4"/>
+              <path d="M8.2 5.5 3.4 10l4.8 4.5z" fill="currentColor" stroke="none"/>
+              <path d="M11.8 5.5 16.6 10l-4.8 4.5z" fill="currentColor" stroke="none"/>
+            </svg>
+          </button>
+          <button type="button" class="icon-btn" id="flipv" title="垂直翻转" aria-label="垂直翻转" aria-pressed="false">
+            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M3 10h14" stroke-dasharray="2 2.4"/>
+              <path d="M5.5 8.2 10 3.4l4.5 4.8z" fill="currentColor" stroke="none"/>
+              <path d="M5.5 11.8 10 16.6l4.5-4.8z" fill="currentColor" stroke="none"/>
+            </svg>
+          </button>
         </div>
+        <p class="hint">拖动预览图可调整照片位置</p>
         <p class="hint" id="fit-info"></p>
       </section>
 
@@ -333,6 +368,55 @@ const FONT_ALIASES = {
   '华文隶书': 'STLiti', '华文琥珀': 'STHupo', '华文彩云': 'STCaiyun',
   '方正舒体': 'FZShuTi', '方正姚体': 'FZYaoTi',
 };
+const FONT_MORE = [
+  'Microsoft YaHei UI', 'NSimSun', 'LiSu', 'STSong', 'STKaiti', 'STFangsong',
+  'STXihei', 'STXingkai', 'STXinwei', 'STLiti', 'STHupo', 'STCaiyun',
+  'FZShuTi', 'FZYaoTi', 'DengXian Light',
+  'Source Han Sans SC', 'Source Han Serif SC', 'Noto Sans CJK SC', 'Noto Serif CJK SC',
+  'LXGW WenKai',
+  'Microsoft JhengHei', 'Microsoft JhengHei UI', 'MingLiU', 'PMingLiU',
+  'MingLiU-ExtB', 'PMingLiU-ExtB', 'MingLiU_HKSCS', 'MingLiU_HKSCS-ExtB',
+  'SimSun-ExtB', 'Yu Gothic', 'Yu Gothic UI', 'Yu Mincho', 'MS Gothic',
+  'MS PGothic', 'MS UI Gothic', 'Malgun Gothic', 'Ebrima', 'Gadugi',
+  'Arial Black', 'Arial Narrow', 'Aptos', 'Aptos Display', 'Aptos Mono', 'Aptos Narrow',
+  'Bahnschrift', 'Calibri Light', 'Calibri', 'Cambria', 'Cambria Math',
+  'Candara', 'Comic Sans MS', 'Consolas', 'Constantia', 'Corbel', 'Courier New',
+  'Franklin Gothic Medium', 'Franklin Gothic Book', 'Franklin Gothic Demi',
+  'Gabriola', 'Georgia', 'Impact', 'Lucida Console', 'Lucida Sans Unicode',
+  'Palatino Linotype', 'Segoe Print', 'Segoe Script', 'Segoe UI', 'Sitka Banner',
+  'Sitka Small', 'Sitka Subheading', 'Sitka Text', 'Sylfaen', 'Tahoma',
+  'Trebuchet MS', 'Verdana', 'Cascadia Code', 'Cascadia Mono',
+  'Book Antiqua', 'Bookman Old Style', 'Century', 'Century Gothic',
+  'Copperplate Gothic Light', 'Copperplate Gothic Bold', 'Garamond',
+  'Gill Sans MT', 'Goudy Old Style', 'Haettenschweiler', 'Perpetua', 'Rockwell',
+  'Tw Cen MT', 'Bodoni MT', 'Algerian', 'Bauhaus 93', 'Berlin Sans FB',
+  'Brush Script MT', 'Castellar', 'Colonna MT', 'Cooper Black', 'Curlz MT',
+  'Elephant', 'Engravers MT', 'Forte', 'Freestyle Script', 'French Script MT',
+  'Gigi', 'Harrington', 'Imprint MT Shadow', 'Jokerman', 'Juice ITC',
+  'Kristen ITC', 'Kunstler Script', 'Lucida Calligraphy', 'Lucida Fax',
+  'Lucida Handwriting', 'Magneto', 'Modern No. 20', 'Monotype Corsiva',
+  'Niagara Engraved', 'Niagara Solid', 'OCR A Extended', 'Old English Text MT',
+  'Palace Script MT', 'Parchment', 'Playbill', 'Poor Richard', 'Pristina',
+  'Rage Italic', 'Ravie', 'Rockwell Condensed', 'Script MT Bold',
+  'Showcard Gothic', 'Snap ITC', 'Stencil', 'Tempus Sans ITC', 'Viner Hand ITC',
+  'Vivaldi', 'Vladimir Script', 'Wide Latin',
+];
+/* 非安全上下文取不到 queryLocalFonts，用画布测宽判断字体是否已安装。 */
+const FONT_PROBE_TEXT = 'mmmmmmmmlliWWW0123456789手冲咖啡';
+function fontAvailable(name) {
+  const c = document.createElement('canvas').getContext('2d');
+  if (!c) return false;
+  return ['monospace', 'serif', 'sans-serif'].some((base) => {
+    c.font = `48px ${base}`;
+    const w0 = c.measureText(FONT_PROBE_TEXT).width;
+    c.font = `48px "${name.replace(/"/g, '')}", ${base}`;
+    const w1 = c.measureText(FONT_PROBE_TEXT).width;
+    return Math.abs(w0 - w1) > 0.5;
+  });
+}
+function detectLocalFonts() {
+  return [...new Set([...FONT_LIST, ...FONT_MORE])].filter(fontAvailable);
+}
 const fontLabel = (name) => FONT_LABELS[name] || name;
 const normalizeFont = (name) => FONT_ALIASES[name] || name;
 const $ = (s) => document.querySelector(s);
@@ -352,6 +436,8 @@ const state = {
   rotate: 0,
   flipH: false,
   flipV: false,
+  panX: 0,
+  panY: 0,
   gray: false,
   img: null,
   work: null,
@@ -468,9 +554,11 @@ const TEMPLATES = {
 
       const price = '¥ ' + (f.price || '0.00');
       const priceTop = 8 + nh + 2;
-      const priceMaxH = Math.max(18, unitTop - priceTop - 4);
+      const priceBottom = unitTop - 4;
+      const priceMaxH = Math.max(18, priceBottom - priceTop);
       fitText(ctx, price, w - 20, priceMaxH, 700, 56 * k, 12);
-      drawInkTop(ctx, price, 10, priceTop);
+      ctx.textAlign = 'center';
+      drawInkMiddle(ctx, price, w / 2, (priceTop + priceBottom) / 2);
 
       ctx.textAlign = 'right';
       fitText(ctx, unit, w - 20, Math.floor(h * 0.22), 0, 13 * k, 10);
@@ -599,22 +687,28 @@ function drawImage(ctx, w, h) {
   }
   const src = prepareImage();
   const iw = src.width, ih = src.height;
-  let sx = 0, sy = 0, sw = iw, sh = ih, dx = 0, dy = 0, dw = w, dh = h;
+  let dw = w, dh = h;
   if (state.fit === 'contain') {
     const r = Math.min(w / iw, h / ih);
     dw = iw * r; dh = ih * r;
-    dx = (w - dw) / 2; dy = (h - dh) / 2;
     state.fitInfo = `适应：缩放 ${Math.round(r * 100)}%` +
       (dw < w - 0.5 || dh < h - 0.5 ? ' · 两侧留白' : ' · 刚好铺满');
   } else if (state.fit === 'cover') {
     const r = Math.max(w / iw, h / ih);
-    sw = w / r; sh = h / r;
-    sx = (iw - sw) / 2; sy = (ih - sh) / 2;
+    dw = iw * r; dh = ih * r;
     state.fitInfo = `填满：缩放 ${Math.round(r * 100)}% · 裁切超出部分`;
   } else {
     state.fitInfo = '拉伸：铺满整个屏幕，比例会变形';
   }
-  ctx.drawImage(src, sx, sy, sw, sh, dx, dy, dw, dh);
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  let dx = (w - dw) / 2 + state.panX;
+  let dy = (h - dh) / 2 + state.panY;
+  dx = dw <= w ? clamp(dx, 0, w - dw) : clamp(dx, w - dw, 0);
+  dy = dh <= h ? clamp(dy, 0, h - dh) : clamp(dy, h - dh, 0);
+  state.panX = dx - (w - dw) / 2;
+  state.panY = dy - (h - dh) / 2;
+  if (state.fit !== 'stretch') state.fitInfo += ' · 可拖动预览调整位置';
+  ctx.drawImage(src, 0, 0, iw, ih, dx, dy, dw, dh);
 }
 
 function compose() {
@@ -626,15 +720,27 @@ function compose() {
   if (state.mode === 'image') {
     drawImage(sctx, src.width, src.height);
   } else {
-    sctx.fillStyle = '#fff';
-    sctx.fillRect(0, 0, src.width, src.height);
-    sctx.fillStyle = '#000';
-    sctx.strokeStyle = '#000';
+    const tplCanvas = document.createElement('canvas');
+    tplCanvas.width = src.width;
+    tplCanvas.height = src.height;
+    const tctx = tplCanvas.getContext('2d');
+    tctx.fillStyle = '#fff';
+    tctx.fillRect(0, 0, tplCanvas.width, tplCanvas.height);
+    tctx.fillStyle = '#000';
+    tctx.strokeStyle = '#000';
     const k = Math.min(src.width / 250, src.height / 122);
     TEMPLATES[state.template].render(
-      sctx, src.width, src.height,
+      tctx, tplCanvas.width, tplCanvas.height,
       state.fields[state.template] || {}, k
     );
+    const limitX = src.width / 2, limitY = src.height / 2;
+    state.panX = Math.max(-limitX, Math.min(limitX, state.panX));
+    state.panY = Math.max(-limitY, Math.min(limitY, state.panY));
+    sctx.save();
+    sctx.translate(src.width / 2 + state.panX, src.height / 2 + state.panY);
+    sctx.scale(state.flipH ? -1 : 1, state.flipV ? -1 : 1);
+    sctx.drawImage(tplCanvas, -src.width / 2, -src.height / 2);
+    sctx.restore();
   }
 
   const out = $('#preview');
@@ -749,7 +855,9 @@ function updatePreview() {
   $('#preview-note').textContent = grayMode
     ? '当前是灰度预览（仅用于看明暗）；实际推送仍按抖动转成黑白。'
     : '预览就是实际发送的 1bpp 像素；推送后设备整屏刷新约 6 秒。';
-  $('#fit-info').textContent = state.mode === 'image' ? (state.fitInfo || '') : '';
+  $('#fit-info').textContent = state.mode === 'image'
+    ? (state.fitInfo || '拖动预览可调整照片位置')
+    : '拖动预览可调整文字位置；图标按钮可居中与翻转';
   const canPush = connected && (state.mode === 'text' || !!state.img);
   $('#push').disabled = !canPush;
 }
@@ -1082,6 +1190,7 @@ document.querySelectorAll('.tab').forEach((b) => {
 document.querySelectorAll('[data-mode]').forEach((b) => {
   b.addEventListener('click', () => {
     state.mode = b.dataset.mode;
+    state.panX = 0; state.panY = 0;
     document.querySelectorAll('[data-mode]').forEach((x) => x.classList.toggle('active', x === b));
     $('#pane-image').hidden = state.mode !== 'image';
     $('#pane-text').hidden = state.mode !== 'text';
@@ -1096,6 +1205,7 @@ document.querySelectorAll('[data-mode]').forEach((b) => {
 document.querySelectorAll('#templates .chip').forEach((b) => {
   b.addEventListener('click', () => {
     state.template = b.dataset.tpl;
+    state.panX = 0; state.panY = 0;
     document.querySelectorAll('#templates .chip').forEach((x) => x.classList.toggle('active', x === b));
     renderFields();
     updatePreview();
@@ -1105,6 +1215,7 @@ document.querySelectorAll('#templates .chip').forEach((b) => {
 document.querySelectorAll('#orient button').forEach((b) => {
   b.addEventListener('click', () => {
     state.orient = b.dataset.v;
+    state.panX = 0; state.panY = 0;
     document.querySelectorAll('#orient button').forEach((x) => x.classList.toggle('active', x === b));
     updatePreview();
   });
@@ -1113,6 +1224,7 @@ document.querySelectorAll('#orient button').forEach((b) => {
 document.querySelectorAll('#fit button').forEach((b) => {
   b.addEventListener('click', () => {
     state.fit = b.dataset.v;
+    state.panX = 0; state.panY = 0;
     document.querySelectorAll('#fit button').forEach((x) => x.classList.toggle('active', x === b));
     updatePreview();
   });
@@ -1145,12 +1257,65 @@ $('#gamma').addEventListener('input', (e) => {
 document.querySelectorAll('#rotate button').forEach((b) => {
   b.addEventListener('click', () => {
     state.rotate = +b.dataset.v;
+    state.panX = 0; state.panY = 0;
     document.querySelectorAll('#rotate button').forEach((x) => x.classList.toggle('active', x === b));
     updatePreview();
   });
 });
-$('#fliph').addEventListener('change', (e) => { state.flipH = e.target.checked; updatePreview(); });
-$('#flipv').addEventListener('change', (e) => { state.flipV = e.target.checked; updatePreview(); });
+function setFlip(axis, on) {
+  state[axis] = on;
+  const btn = $(axis === 'flipH' ? '#fliph' : '#flipv');
+  btn.classList.toggle('active', on);
+  btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+  updatePreview();
+}
+$('#fliph').addEventListener('click', () => setFlip('flipH', !state.flipH));
+$('#flipv').addEventListener('click', () => setFlip('flipV', !state.flipV));
+$('#align-h').addEventListener('click', () => { state.panX = 0; updatePreview(); });
+$('#align-v').addEventListener('click', () => { state.panY = 0; updatePreview(); });
+
+/* 拖动预览平移内容：竖屏时预览被旋转 90°，拖拽方向要换算到源画布。 */
+const previewCanvas = $('#preview');
+let dragState = null;
+previewCanvas.addEventListener('pointerdown', (e) => {
+  if (state.mode !== 'text' && !(state.mode === 'image' && state.img)) return;
+  const r = previewCanvas.getBoundingClientRect();
+  dragState = {
+    id: e.pointerId, x: e.clientX, y: e.clientY,
+    sx: previewCanvas.width / r.width,
+    sy: previewCanvas.height / r.height,
+  };
+  try { previewCanvas.setPointerCapture(e.pointerId); } catch (err) {}
+  previewCanvas.classList.add('dragging');
+  e.preventDefault();
+});
+previewCanvas.addEventListener('pointermove', (e) => {
+  if (!dragState || e.pointerId !== dragState.id) return;
+  const mx = (e.clientX - dragState.x) * dragState.sx;
+  const my = (e.clientY - dragState.y) * dragState.sy;
+  dragState.x = e.clientX;
+  dragState.y = e.clientY;
+  if (state.orient === 'port') {
+    state.panX += my;
+    state.panY -= mx;
+  } else {
+    state.panX += mx;
+    state.panY += my;
+  }
+  updatePreview();
+});
+const endDrag = (e) => {
+  if (!dragState || e.pointerId !== dragState.id) return;
+  dragState = null;
+  previewCanvas.classList.remove('dragging');
+  try {
+    if (previewCanvas.hasPointerCapture(e.pointerId)) {
+      previewCanvas.releasePointerCapture(e.pointerId);
+    }
+  } catch (err) {}
+};
+previewCanvas.addEventListener('pointerup', endDrag);
+previewCanvas.addEventListener('pointercancel', endDrag);
 $('#gray').addEventListener('change', (e) => {
   state.gray = e.target.checked;
   syncControls();
@@ -1169,12 +1334,16 @@ function syncControls() {
 $('#reset-img').addEventListener('click', () => {
   state.brightness = 0; state.contrast = 1; state.gamma = 1;
   state.rotate = 0; state.flipH = false; state.flipV = false;
+  state.panX = 0; state.panY = 0;
   state.dither = 'fs'; state.threshold = 128; state.invert = false;
   $('#bright').value = 0; $('#bright-label').textContent = '0';
   $('#contrast').value = 100; $('#contrast-label').textContent = '1.00';
   $('#gamma').value = 100; $('#gamma-label').textContent = '1.00';
   $('#thr').value = 128; $('#thr-label').textContent = '128';
-  $('#fliph').checked = false; $('#flipv').checked = false;
+  $('#fliph').classList.remove('active');
+  $('#flipv').classList.remove('active');
+  $('#fliph').setAttribute('aria-pressed', 'false');
+  $('#flipv').setAttribute('aria-pressed', 'false');
   $('#invert').checked = false;
   document.querySelectorAll('#rotate button').forEach((x) => x.classList.toggle('active', x.dataset.v === '0'));
   document.querySelectorAll('#dither button').forEach((x) => x.classList.toggle('active', x.dataset.v === 'fs'));
@@ -1282,9 +1451,18 @@ function fillFontOptions(names) {
   }
   const o = document.createElement('option');
   o.value = CUSTOM;
-  o.textContent = '自定义字体…';
+  o.textContent = '其它字体（手动输入）…';
   fontSel.appendChild(o);
   fontSel.value = cur;
+  const dl = $('#font-names');
+  if (dl) {
+    dl.innerHTML = '';
+    for (const name of list) {
+      const opt = document.createElement('option');
+      opt.value = fontLabel(name);
+      dl.appendChild(opt);
+    }
+  }
 }
 
 function showCustom(on) {
@@ -1319,14 +1497,15 @@ async function loadLocalFonts() {
   }
 }
 
-fillFontOptions(FONT_LIST);
+const detectedFonts = detectLocalFonts();
+fillFontOptions(detectedFonts.length ? detectedFonts : FONT_LIST);
 const fontLoad = $('#font-load');
 if (canQueryFonts) {
   fontLoad.addEventListener('click', loadLocalFonts);
-  fontHint.textContent = '点“读取本机字体”可读取系统完整字体列表（浏览器会请求一次授权）。';
+  fontHint.textContent = `已识别 ${detectedFonts.length} 个常用本机字体；点“读取本机字体”可获取完整列表（浏览器会请求一次授权）。`;
 } else {
   fontLoad.hidden = true;
-  fontHint.textContent = '当前访问方式下浏览器不提供本机字体列表；可选“自定义字体”输入已安装字体名称（会记住）。';
+  fontHint.textContent = `浏览器在 HTTP 页面下禁止读取完整字体列表，已自动识别 ${detectedFonts.length} 个系统/办公字体；未列出的才需手动输入名称。`;
 }
 fontSel.addEventListener('change', () => {
   if (fontSel.value === CUSTOM) { showCustom(true); return; }
@@ -1378,6 +1557,8 @@ function loadFile(file) {
     c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
     state.img = img;
     state.work = c;
+    state.panX = 0;
+    state.panY = 0;
     if (state.srcUrl) URL.revokeObjectURL(state.srcUrl);
     state.srcUrl = url;
     $('#src-preview').src = url;
