@@ -105,9 +105,10 @@ Wi-Fi 获取 IP 后启动 SNTP（`ntp.aliyun.com` / `cn.pool.ntp.org`），时�
   反转颜色、清屏、测试图案、回到时钟）
   - 彩色图片按亮度转黑白，并可用“自动对比度”按 2%/98% 直方图拉伸；
     “灰度预览”显示连续明暗，实际推送仍由抖动转成黑白
-  - 文字模板的字体是下拉框：页面在 HTTPS/localhost 下会用浏览器的本地字体接口
-    列出全部已安装字体；通过设备 HTTP 地址访问时浏览器禁止读取字体列表，
-    可选“自定义字体…”输入已安装的字体名称，选择会保存在浏览器 localStorage
+  - 文字模板的字体是下拉框，默认显示常用字体并把英文/拼音族名映射为中文。
+    通过设备 HTTP 地址访问时不是安全上下文，浏览器不提供本机字体接口，因此
+    没有授权弹窗，只显示内置字体；可选“自定义字体…”输入已安装字体名称，选择
+    会保存在浏览器 localStorage
   - 文字模板不再单独提供字号/位置/笔画滑杆：亮度、对比度、伽马与阈值
     对图片和文字共用（文字不做抖动）。模板会按字体的实际墨迹尺寸自动缩放，
     避免不同字体的文字被画布裁切；细笔画字体可提高阈值保留浅色笔画
@@ -177,13 +178,36 @@ ESP32_Branch/
 
 ## 构建与烧录
 
-VS Code：ESP-IDF 扩展中选择目标 `esp32`，然后 Build → Flash → Monitor。
+首次在另一台电脑上构建：
 
-终端（已进入 ESP-IDF 环境）：
+1. 安装 ESP-IDF v6.1（本工程以此版本验证），并在终端执行其环境脚本，使
+   `idf.py` 与 `ninja` 可用。
+2. 打开本目录；`sdkconfig` 不存在时会由 `sdkconfig.defaults` 生成，目标固定为
+   `esp32`，Flash 为 4 MB / DIO / 40 MHz。
+3. 构建并烧录：
 
 ```text
 idf.py -p COM10 build flash monitor
 ```
+
+内存较小的电脑可用 2 个并行任务，避免 ninja 并行编译耗尽内存：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\build_lowmem.ps1
+```
+
+VS Code 也可以用 ESP-IDF 扩展选择目标 `esp32` 后 Build → Flash → Monitor。
+`build/` 与 `sdkconfig` 都是生成物，不纳入版本管理。
+
+### 直接烧录预编译固件
+
+`firmware/` 已包含当前源码的预编译镜像，克隆后不构建也能烧录：
+
+```powershell
+esptool --chip esp32 -p COM10 -b 460800 write-flash 0x0 firmware\ScreenOne-full.bin
+```
+
+分区偏移、分文件烧录和校验见 [`firmware/README.md`](firmware/README.md)。
 
 若串口自动复位无法进入下载模式（提示 `Wrong boot mode detected (0x13)`），
 先确认 VS Code 的串口监视器已关闭（它会占用 COM10），再重试。
@@ -208,4 +232,6 @@ idf.py -p COM10 build flash monitor
 - BUSY 采样延时由 10 ms 调整为 50 ms，整屏刷新会完整等待约 6.2 秒再返回。
 - `/api/status` 增加刷新计数，显示控制增加半屏黑测试图案，便于排查面板接线。
 - 应用固件约 959 KB，1.5 MB 分区剩余约 36%。
+- 预编译镜像位于 `firmware/`（整包 `ScreenOne-full.bin` 从 `0x0` 烧录），
+  克隆后无需先构建即可复现当前版本。
 - 面板显示与走时已目视确认；每秒局刷时黑框边缘有轻微抖动，按使用需求保留秒数。

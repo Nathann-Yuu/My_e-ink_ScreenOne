@@ -1,0 +1,23 @@
+{
+    "configurations": [
+        {
+            "name": "STM32G431",
+            "includePath": [
+                "${workspaceFolder}/Src/Library/BSP/Inc",
+                "${workspaceFolder}/Src/Library/CMSIS/Include",
+                "${workspaceFolder}/Src/Driver",
+                "${workspaceFolder}/Src/Driver/USB_Drivers",
+                "${workspaceFolder}/Src/App"
+            ],
+            "defines": [
+                "USE_HAL_DRIVER",
+                "STM32G431xx"
+            ],
+            "compilerPath": "arm-none-eabi-gcc",
+            "cStandard": "c11",
+            "cppStandard": "c++11",
+            "intelliSenseMode": "gcc-arm"
+        }
+    ],
+    "version": 4
+}

@@ -1,0 +1,36 @@
+{
+    "folders": [
+        {
+            "path": "."
+        }
+    ],
+    "settings": {
+        "files.exclude": {
+            "**/.git": true,
+            "**/.svn": true,
+            "**/.hg": true,
+            "**/CVS": true,
+            "**/.DS_Store": true,
+            "**/Thumbs.db": true,
+            "Project/Objects": true,
+            "Project/Listings": true
+        },
+        "files.watcherExclude": {
+            "**/.git/objects/**": true,
+            "**/.git/subtree-cache/**": true,
+            "**/node_modules/**": true,
+            "Project/Objects/**": true,
+            "Project/Listings/**": true
+        },
+        "C_Cpp.default.configurationProvider": "ms-vscode.makefile-tools",
+        "editor.formatOnSave": true,
+        "editor.tabSize": 4
+    },
+    "extensions": {
+        "recommendations": [
+            "cl.eide",
+            "ms-vscode.cpptools",
+            "ms-vscode.cmake-tools"
+        ]
+    }
+}

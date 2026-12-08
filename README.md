@@ -13,6 +13,29 @@
 - STM32G4 说明：[STM32G4_Branch/README.md](STM32G4_Branch/README.md)
 - ESP32 说明：[ESP32_Branch/README.md](ESP32_Branch/README.md)
 
+## 克隆后快速开始
+
+仓库包含源码、预编译固件和参考资料，克隆后不依赖本机的 `build/` 目录。
+
+**STM32G4**
+
+- 需要 VSCode + EIDE 插件、`arm-none-eabi-gcc`；烧录用 OpenOCD 或
+  STM32CubeProgrammer。
+- 打开 `STM32G4_Branch/My_e-ink_ScreenOne.code-workspace`，选择 Debug 配置后
+  Build。
+- 不构建时可直接烧录 `STM32G4_Branch/firmware.hex`（已目视确认的镜像）。
+- 上位机脚本需要 `pip install pyserial pillow`（Pillow 仅图片输入需要）。
+
+**ESP32**
+
+- 需要 ESP-IDF v6.1，目标 `esp32`。
+- 进入 `ESP32_Branch`，执行 `idf.py -p COMx build flash monitor`；内存较小的
+  电脑用 `build_lowmem.ps1` 以 2 个并行任务构建。
+- 不构建时烧录 `ESP32_Branch/firmware/ScreenOne-full.bin` 到 `0x0`。
+- 烧录后通过热点 `ScreenOne-XXXX`（密码 `screenone`）或串口 `wifi` 配网。
+
+`build/`、`sdkconfig` 等生成物不入库；`参考资料/` 与 `firmware/` 随仓库提供。
+
 ## STM32G4 串口控制台
 
 `Tools/stm32_console.html` 提供与 ESP32 网页控制台相同的交互（选图 / 文字模板、
@@ -26,7 +49,10 @@ STM32 的 USB CDC 虚拟串口，不需要 ESP32。
   由 STM32 写入 framebuffer 并整屏刷新（约 6 秒）
 - 显示控制：整屏刷新（flush）、局刷（pflush，需先“建立基准” pbase）、清屏（clear w）、
   演示图案（demo）、回到时钟（clock），设备页可停止时钟
-- 字体下拉框会读取本机字体（安全上下文下），文字同样在浏览器端转成位图后推送
+- 字体下拉框默认显示常用字体，并把英文/拼音族名映射为中文；STM32 本地页面
+  （file://）可点“读取本机字体”，浏览器授权后列出全部本机字体。ESP32 通过设备
+  HTTP 访问时不是安全上下文，浏览器不提供该接口，只显示内置字体与自定义输入，
+  因此没有授权弹窗
 - 文字模板不再单独提供字号/位置/笔画滑杆；亮度、对比度、伽马与阈值与图片共用，
   模板按字体实际墨迹尺寸自动缩放
 - Web Serial 仅支持桌面版 Chrome/Edge；连接前关闭 VS Code 监视器等占用 COM 口的程序
@@ -40,7 +66,7 @@ STM32 的 USB CDC 虚拟串口，不需要 ESP32。
 | `ESP32_Branch/` | ESP32 版本：EPD 驱动、Wi-Fi 配网、网页控制台与 SNTP 时钟 |
 | `Doc/` | 共用文档：串口协议、开发记录、推送图归档 |
 | `Tools/` | 共用上位机工具：`epd_send.py`、`stm32_console.html`、`mkfont.py`、`mklunar.py` |
-| `参考资料/` | 本地参考资料，不纳入版本管理 |
+| `参考资料/` | 面板规格、ESP32 资料、参考工程与驱动包（随仓库提供） |
 
 ## 共用资源
 
@@ -63,6 +89,7 @@ STA 连接路由器后通过 SNTP 对时并显示时钟页。
 
 - 网页控制台：图片/文字模板在浏览器端渲染成 250×122 1bpp，通过 `POST /api/push`
   推送；支持局刷、整屏刷新、反色、清屏、测试图案和回到时钟
+- 预编译固件：`ESP32_Branch/firmware/ScreenOne-full.bin`，从 `0x0` 烧录
 - 串口命令：`help` / `status` / `wifi` / `scan` / `connect` / `boot` / `log` /
   `clock` / `reboot`，命令名不区分大小写，配网密码以 `*` 遮蔽
 - 时钟页：`HH:MM:SS` + 日期 + 农历；每秒局刷、每分钟整屏局刷、每 10 分钟全刷。

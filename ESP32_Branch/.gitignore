@@ -76,3 +76,7 @@ Desktop.ini
 *.workspace # General workspace files, can be from various tools
 *.suo       # Visual Studio Solution User Options
 *.sln.docstates # Visual Studio
+
+# 预编译固件（克隆后可直接烧录，不必先构建）
+!/firmware/
+!/firmware/**

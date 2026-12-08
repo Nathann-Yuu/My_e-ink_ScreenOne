@@ -1,0 +1,7 @@
+# 二进制资料与固件按原字节存储，避免 core.autocrlf 换行转换和文本 diff
+*.pdf binary
+*.zip binary
+*.jpg binary
+*.jpeg binary
+*.png binary
+*.bin binary

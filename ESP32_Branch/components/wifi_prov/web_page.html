@@ -1,7 +1,8 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN" translate="no">
 <head>
 <meta charset="utf-8">
+<meta name="google" content="notranslate">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>ScreenOne 控制台</title>
 <style>
@@ -132,9 +133,10 @@ input[type=range]:disabled{opacity:.45}
             <button class="chip" data-tpl="price">价签</button>
             <button class="chip" data-tpl="plate">门牌</button>
           </div>
-          <label class="field"><span>字体（下拉选择，自动读取本机字体）</span>
+          <label class="field"><span>字体（下拉选择；可读取本机字体）</span>
             <select id="font-select"></select>
           </label>
+          <button type="button" id="font-load" class="chip" style="margin-top:6px">读取本机字体</button>
           <input type="text" id="font-custom" placeholder="输入已安装字体名称，如 霞鹜文楷" hidden>
           <p class="hint" id="font-hint" style="margin-top:4px"></p>
           <div id="tpl-fields"></div>
@@ -279,9 +281,43 @@ input[type=range]:disabled{opacity:.45}
 <script>
 const W = 250, H = 122, STRIDE = 32;
 const FONT_LIST = [
-  'Microsoft YaHei', '宋体', '黑体', '楷体', '仿宋', '等线', '幼圆',
+  'Microsoft YaHei', 'SimSun', 'SimHei', 'KaiTi', 'FangSong', 'DengXian', 'YouYuan',
   'Arial', 'Times New Roman', 'Georgia', 'Consolas',
 ];
+const FONT_LABELS = {
+  'Microsoft YaHei': '微软雅黑',
+  'Microsoft YaHei UI': '微软雅黑 UI',
+  'SimSun': '宋体',
+  'NSimSun': '新宋体',
+  'SimHei': '黑体',
+  'KaiTi': '楷体',
+  'FangSong': '仿宋',
+  'DengXian': '等线',
+  'YouYuan': '幼圆',
+  'LiSu': '隶书',
+  'STSong': '华文宋体',
+  'STKaiti': '华文楷体',
+  'STFangsong': '华文仿宋',
+  'STXihei': '华文细黑',
+  'STXingkai': '华文行楷',
+  'STXinwei': '华文新魏',
+  'STLiti': '华文隶书',
+  'STHupo': '华文琥珀',
+  'STCaiyun': '华文彩云',
+  'FZShuTi': '方正舒体',
+  'FZYaoTi': '方正姚体',
+};
+const FONT_ALIASES = {
+  '微软雅黑': 'Microsoft YaHei', '宋体': 'SimSun', '新宋体': 'NSimSun',
+  '黑体': 'SimHei', '楷体': 'KaiTi', '仿宋': 'FangSong', '等线': 'DengXian',
+  '幼圆': 'YouYuan', '隶书': 'LiSu',
+  '华文宋体': 'STSong', '华文楷体': 'STKaiti', '华文仿宋': 'STFangsong',
+  '华文细黑': 'STXihei', '华文行楷': 'STXingkai', '华文新魏': 'STXinwei',
+  '华文隶书': 'STLiti', '华文琥珀': 'STHupo', '华文彩云': 'STCaiyun',
+  '方正舒体': 'FZShuTi', '方正姚体': 'FZYaoTi',
+};
+const fontLabel = (name) => FONT_LABELS[name] || name;
+const normalizeFont = (name) => FONT_ALIASES[name] || name;
 const $ = (s) => document.querySelector(s);
 
 const state = {
@@ -307,7 +343,7 @@ const state = {
 };
 try {
   const savedFont = localStorage.getItem('screenone.font');
-  if (savedFont) state.fontName = savedFont;
+  if (savedFont) state.fontName = normalizeFont(savedFont);
 } catch (e) {}
 
 const font = () => {
@@ -1000,7 +1036,8 @@ const fontSel = $('#font-select');
 const fontHint = $('#font-hint');
 const fontCustom = $('#font-custom');
 const CUSTOM = '__custom__';
-let fontsTried = false;
+let fontsLoaded = false;
+const canQueryFonts = window.isSecureContext && ('queryLocalFonts' in window);
 let extraFonts = [];
 try { extraFonts = JSON.parse(localStorage.getItem('screenone.fonts') || '[]'); } catch (e) {}
 function saveExtraFonts() {
@@ -1008,15 +1045,18 @@ function saveExtraFonts() {
 }
 
 function fillFontOptions(names) {
-  const cur = state.fontName;
+  const cur = normalizeFont(state.fontName);
   const list = names.slice();
-  for (const n of extraFonts) if (!list.includes(n)) list.push(n);
+  for (const n of extraFonts) {
+    const v = normalizeFont(n);
+    if (!list.includes(v)) list.push(v);
+  }
   if (cur && !list.includes(cur)) list.unshift(cur);
   fontSel.innerHTML = '';
   for (const name of list) {
     const o = document.createElement('option');
     o.value = name;
-    o.textContent = name;
+    o.textContent = fontLabel(name);
     fontSel.appendChild(o);
   }
   const o = document.createElement('option');
@@ -1035,32 +1075,38 @@ function showCustom(on) {
 }
 
 async function loadLocalFonts() {
-  if (fontsTried) return;
-  fontsTried = true;
-  if (!('queryLocalFonts' in window)) {
+  if (fontsLoaded) return;
+  if (!canQueryFonts) {
     fontHint.textContent = window.isSecureContext
       ? '此浏览器不支持读取本机字体列表；可选“自定义字体”输入。'
       : '通过 HTTP 访问时浏览器不提供字体列表；请选“自定义字体”输入已安装的字体名称（会记住）。';
     return;
   }
-  fontHint.textContent = '正在读取本机字体…';
+  fontHint.textContent = '正在读取本机字体（浏览器会请求一次授权）…';
   try {
     const fonts = await window.queryLocalFonts();
     const families = [...new Set(fonts.map((f) => f.family))].sort((a, b) => a.localeCompare(b, 'zh'));
     if (families.length) {
       fillFontOptions(families);
-      fontHint.textContent = `已读取 ${families.length} 个本机字体（若下拉列表未更新，请再点一次）`;
+      fontsLoaded = true;
+      fontHint.textContent = `已读取 ${families.length} 个本机字体`;
     } else {
       fontHint.textContent = '未读取到本机字体，仅显示常用字体与自定义输入。';
     }
   } catch (e) {
-    fontHint.textContent = '未授权读取本机字体；可再点一次下拉框重试，或选“自定义字体”输入。';
+    fontHint.textContent = '未授权读取本机字体；可再点“读取本机字体”重试，或选“自定义字体”输入。';
   }
 }
 
 fillFontOptions(FONT_LIST);
-fontSel.addEventListener('focus', loadLocalFonts);
-fontSel.addEventListener('pointerdown', loadLocalFonts);
+const fontLoad = $('#font-load');
+if (canQueryFonts) {
+  fontLoad.addEventListener('click', loadLocalFonts);
+  fontHint.textContent = '点“读取本机字体”可读取系统完整字体列表（浏览器会请求一次授权）。';
+} else {
+  fontLoad.hidden = true;
+  fontHint.textContent = '当前访问方式下浏览器不提供本机字体列表；可选“自定义字体”输入已安装字体名称（会记住）。';
+}
 fontSel.addEventListener('change', () => {
   if (fontSel.value === CUSTOM) { showCustom(true); return; }
   showCustom(false);
@@ -1069,14 +1115,14 @@ fontSel.addEventListener('change', () => {
   updatePreview();
 });
 fontCustom.addEventListener('input', () => {
-  const v = fontCustom.value.trim();
+  const v = normalizeFont(fontCustom.value.trim());
   if (!v) return;
   state.fontName = v;
   if (!extraFonts.includes(v)) { extraFonts.push(v); saveExtraFonts(); }
   if (![...fontSel.options].some((o) => o.value === v)) {
     const o = document.createElement('option');
     o.value = v;
-    o.textContent = v;
+    o.textContent = fontLabel(v);
     fontSel.insertBefore(o, fontSel.lastElementChild);
   }
   fontSel.value = v;

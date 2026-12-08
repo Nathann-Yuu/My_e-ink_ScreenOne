@@ -1,5 +1,4 @@
 # dot files
-/STM32G4_Branch/.vscode/launch.json
 /ESP32_Branch/.vscode/settings.json
 /.settings
 /STM32G4_Branch/.eide/log
@@ -24,8 +23,11 @@ __pycache__/
 # 本地工具配置（如预览用 launch.json）
 .claude/
 
-# 第三方参考资料（PDF / zip / 他人工程，约 43 MB，不纳入版本管理）
-/参考资料/
+# 第三方参考资料（PDF / zip / 参考工程，约 45 MB）随仓库提供，
+# 只排除参考工程里的编译产物，保留源码、工程配置与文档。
+/参考资料/MySTM32Project/Project/Objects/
+/参考资料/MySTM32Project/Project/Output/
+/参考资料/MySTM32Project/Project/Listings/
 
 # 说明：STM32G4_Branch/firmware.hex 是「已目视确认可用」的固件镜像，
 # 特意保留在版本管理中，作为后续调试的对照基准（见 Doc/开发调测记录.md 5.8 节）。

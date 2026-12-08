@@ -70,7 +70,7 @@ STM32G4_Branch/
 │   ├── Core/       main.c / 启动文件 / 链接脚本
 │   └── Drivers/    CMSIS + ST HAL
 ├── .eide/                         EIDE 工程配置
-├── .vscode/                       VSCode 任务
+├── .vscode/                       VSCode 任务与调试配置
 ├── build/                         构建产物（不纳入版本管理）
 ├── firmware.hex                   已目视确认可用的固件镜像（对照组）
 └── My_e-ink_ScreenOne.code-workspace
@@ -89,6 +89,9 @@ STM32G4_Branch/
 
 ## 快速开始
 
+需要 VSCode + EIDE 插件和 `arm-none-eabi-gcc`；烧录使用 OpenOCD 或
+`STM32_Programmer_CLI`。仓库已包含 `firmware.hex`，不想构建时可直接跳到烧录。
+
 ### 1. 构建
 
 用 VSCode 打开 `My_e-ink_ScreenOne.code-workspace`，EIDE 插件选择 Debug
@@ -106,22 +109,25 @@ STM32_Programmer_CLI -c port=SWD freq=480 mode=NORMAL -e all
 ```
 
 ```powershell
-STM32_Programmer_CLI -c port=SWD freq=480 mode=NORMAL -w build/verify/firmware.hex --skipErase -rst
+STM32_Programmer_CLI -c port=SWD freq=480 mode=NORMAL -w build/Debug/My_e-ink_ScreenOne.hex --skipErase -rst
 ```
 
-- 写入路径应指向本次构建产物 `build/verify/firmware.hex`；如需烧录本目录中
-  已确认的镜像，将路径改为 `firmware.hex`。
+- 写入路径应指向本次构建产物 `build/Debug/My_e-ink_ScreenOne.hex`；如需烧录本
+  目录中已确认的镜像，将路径改为 `firmware.hex`。
 
 - `STM32_Programmer_CLI` 随 EIDE 安装在
   `%USERPROFILE%\.eide\tools\st_cube_programer\bin\`。
 - 烧录后 `-rst` 自动复位，开机绘制 demo 并刷新，无需手动发送命令。
 - 本目录下的 `firmware.hex` 为已目视验证的版本，可作为回退基准；
-  自行构建的镜像位于 `build/<配置>/`，烧录前应确认路径。
+  自行构建的镜像位于 `build/<配置>/My_e-ink_ScreenOne.hex`，烧录前应确认路径。
+- EIDE 的 OpenOCD 上传配置也已包含在 `.eide/eide.yml` 中，可在插件里直接
+  Upload；`.vscode/launch.json` 提供 cortex-debug 的 OpenOCD 调试配置。
 
 ### 3. 连接串口
 
 面板枚举为 USB CDC 虚拟串口（VID `0483` / PID `5740`），例如 `COM7`。
-CDC 忽略波特率；工具中设置为 `115200` 即可。
+CDC 忽略波特率；工具中设置为 `115200` 即可。上位机脚本需要 `pyserial`；
+读取 PNG/JPG/BMP 图片时还需要 Pillow。
 
 ```powershell
 python ../Tools/epd_send.py -p COM7 status

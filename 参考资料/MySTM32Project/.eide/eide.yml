@@ -1,0 +1,91 @@
+version: "4.1"
+name: WS2812_VibeCode
+type: ARM
+deviceName: null
+packDir: null
+srcDirs:
+  - Src/Library
+  - Src/Driver
+  - Src/App
+virtualFolder:
+  name: <virtual_root>
+  files:
+    - path: Src/startup_stm32g431xx.s
+    - path: Src/STM32G431CBUX_FLASH.ld
+  folders: []
+dependenceList: []
+outDir: Project\Output
+miscInfo:
+  uid: ffed23e6b947279b8187ac3dc3f2b53b
+targets:
+  Debug:
+    cppPreprocessAttrs:
+      defineList:
+        - USE_HAL_DRIVER
+        - STM32G431xx
+      incList:
+        - Src/Library/BSP/Inc
+        - Src/Library/CMSIS/Include
+        - Src/Driver
+        - Src/Driver/USB_Drivers
+        - Src/App
+      libList: []
+    excludeList:
+      - Src/Library/BSP/Src/rtc.c
+      - Src/Library/BSP/Src/board.c
+      - Src/Library/BSP/Src/gpio.c
+      - Src/Driver/USB_Drivers/minimal_cdc_test.c
+    settings:
+      debugger: cortex-debug
+    toolchain: GCC
+    toolchainConfigMap:
+      GCC:
+        archExtensions: ""
+        cpuType: Cortex-M4
+        floatingPointHardware: hard
+        options:
+          version: 5
+          afterBuildTasks: []
+          asm-compiler: {}
+          beforeBuildTasks: []
+          c/cpp-compiler:
+            language-c: c11
+            language-cpp: c++11
+            one-elf-section-per-data: true
+            one-elf-section-per-function: true
+            optimization: level-debug
+            warnings: all-warnings
+          global:
+            $float-abi-type: hard
+            arm-thumb-mode: thumb
+            not-use-syscalls: true
+            output-debug-info: enable
+            use-newlib-nano: true
+          linker:
+            $outputTaskExcludes:
+              - .bin
+            $toolName: auto
+            LIB_FLAGS: -lm
+            output-format: elf
+            remove-unused-input-sections: true
+        scatterFilePath: Src/STM32G431CBUX_FLASH.ld
+        storageLayout:
+          RAM: []
+          ROM: []
+        useCustomScatterFile: true
+    uploadConfigMap:
+      JLink:
+        baseAddr: ""
+        bin: ""
+        cpuInfo:
+          cpuName: "null"
+          vendor: "null"
+        otherCmds: ""
+        proType: 1
+        speed: 8000
+      OpenOCD:
+        baseAddr: "0x08000000"
+        bin: ""
+        interface: cmsis-dap
+        target: stm32g4x
+    uploader: OpenOCD
