@@ -217,7 +217,6 @@ input[type=range]:disabled{opacity:.45}
             </svg>
           </button>
         </div>
-        <p class="hint" id="pan-hint">拖动预览图可调整照片位置</p>
         <p class="hint" id="fit-info"></p>
       </section>
 
@@ -838,9 +837,8 @@ function updatePreview() {
   $('#preview-note').textContent = grayMode
     ? '当前是灰度预览（仅用于看明暗）；实际推送仍按抖动转成黑白。'
     : '预览就是实际发送的 1bpp 像素；推送后设备整屏刷新约 6 秒。';
-  $('#fit-info').textContent = state.mode === 'image' ? (state.fitInfo || '') : '';
-  $('#pan-hint').textContent = state.mode === 'image'
-    ? '拖动预览可调整照片位置；图标按钮可居中与翻转'
+  $('#fit-info').textContent = state.mode === 'image'
+    ? (state.fitInfo || '拖动预览可调整照片位置')
     : '拖动预览可调整文字位置；图标按钮可居中与翻转';
   const canPush = state.mode === 'text' || !!state.img;
   $('#push').disabled = !canPush;
