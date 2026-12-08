@@ -1,5 +1,130 @@
-# ESP32_Branch
+﻿# ESP32_Branch
 
-ESP32 版本开发目录（预留）。
+ESP32-WROOM-32（安信可 ESP-32S）分支：驱动与 STM32 分支相同的汉朔 2.13 英寸墨水屏，
+并通过 Wi-Fi 配网、SNTP 对时后在默认页显示时钟与日期。
 
-本目录的 `.vscode/settings.json` 保存本机 ESP-IDF 路径，已在根 `.gitignore` 中排除。
+## 硬件与接线
+
+| 项目 | 参数 |
+|---|---|
+| 模组 | ESP32-WROOM-32（ESP32-D0WDQ6，rev v1.0，双核） |
+| Flash | 4 MB（GigaDevice），应用分区 1.5 MB |
+| 晶振 | 40 MHz |
+| MAC | `30:AE:A4:1B:A8:B4` |
+| 串口 | COM10（CP210x），115200 8N1 |
+
+面板接线（4 线 SPI，mode 0，只写）：
+
+| 面板信号 | ESP32 引脚 | 说明 |
+|---|---|---|
+| SCK | GPIO18 | SPI2_SCK |
+| MOSI / SDA | GPIO23 | SPI2_MOSI |
+| CS | GPIO4 | GPIO 输出 |
+| DC | GPIO32 | GPIO 输出 |
+| RST | GPIO33 | GPIO 输出 |
+| BUSY | GPIO25 | GPIO 输入，高 = 忙，内部下拉 |
+| VCC | 3V3 | |
+| GND | GND | |
+
+板载指示灯：GPIO2，高电平点亮。状态含义：
+
+| 指示 | 含义 |
+|---|---|
+| 1 Hz 慢闪 | Wi-Fi 未配置或连接失败 |
+| 5 Hz 快闪 | 正在连接 |
+| 常亮 | 已连接，等待对时 |
+| 每秒 100 ms 心跳 | 时钟正常运行 |
+
+引脚定义在 `components/bsp/bsp_epd_port.c` 顶部，改动后同步修改本表。
+
+## 联网与配网
+
+设备启动后常驻 APSTA 模式，热点始终开启，便于随时重新配置：
+
+- 热点：`ScreenOne-XXXX`（MAC 后两字节），密码 `screenone`
+- 网页：连接热点后打开 `http://192.168.4.1`，可扫描、选择网络并输入密码
+- 串口命令（115200，命令名不区分大小写）：
+  - `wifi_scan`：扫描并列出网络，随后提示输入编号、再输入密码
+  - `wifi_connect <ssid> <password>`：直接指定 SSID 与密码
+  - `wifi_status`：查看连接状态、IP 与当前时间
+
+`wifi_scan` 的交互示例：
+
+```text
+screenone> WIFI_SCAN
+Scanning...
+ #  RSSI  AUTH  SSID
+ 0   -49     4  TeraPark
+ 1   -63     3  HUAWEI-F1AL1L
+Enter network number (q to cancel):
+network #: 1
+selected: HUAWEI-F1AL1L
+password: ********
+connecting to "HUAWEI-F1AL1L"...
+```
+
+- 编号提示处输入 `q` 取消；开放网络在密码处输入 `open`。
+- 密码在串口会回显（linenoise 当前版本不支持掩码输入）。
+
+凭据保存在 NVS，下次上电自动重连；连接失败时每 15 秒重试一次。
+
+## 时钟页
+
+Wi-Fi 获取 IP 后启动 SNTP（`ntp.aliyun.com` / `cn.pool.ntp.org`），时区 `CST-8`。
+时间有效后切换到时钟页：
+
+- 大字显示 `HH:MM:SS`，下方为 `YYYY年MM月DD日 星期X` 和 `农历X月XX`
+- 数字与汉字在同一行内垂直居中（ASCII 在 16 像素汉字行中下移 4 像素）
+- 每秒局部刷新（约 0.5 s），每分钟横向偏移 1 像素分散磨损
+- 每 10 分钟整屏刷新一次清除残影
+
+农历转换覆盖 1900–2099 年，数据表由 `Tools/mklunar.py` 生成并逐日校验；
+汉字点阵子集由 `Tools/mkfont.py` 生成，新增农历用字时重新运行即可。
+
+配网未完成时显示配网提示页；连接状态变化会刷新提示页。
+
+## 目录结构
+
+与 STM32 分支的分层对应，按 ESP-IDF 组件组织：
+
+```text
+ESP32_Branch/
+├── main/main.c              入口，相当于 Src/Core/main.c
+├── components/app/          应用层：app.c 状态机、clock.c 时钟页
+├── components/bsp/          板级支持：bsp_system.c、bsp_epd_port.c
+├── components/epd/          面板驱动与图形层（从 STM32 分支复用）
+│   ├── epd.c / epd_config.h
+│   ├── epd_gfx.c
+│   ├── epd_font.c / epd_cnfont.c
+├── components/wifi_prov/    Wi-Fi 配网：SoftAP + HTTP + 串口命令 + NVS
+├── CMakeLists.txt
+└── sdkconfig.defaults       4 MB Flash、1.5 MB 应用分区、8 KB main 栈
+```
+
+## 构建与烧录
+
+VS Code：ESP-IDF 扩展中选择目标 `esp32`，然后 Build → Flash → Monitor。
+
+终端（已进入 ESP-IDF 环境）：
+
+```text
+idf.py -p COM10 build flash monitor
+```
+
+若串口自动复位无法进入下载模式（提示 `Wrong boot mode detected (0x13)`），
+先确认 VS Code 的串口监视器已关闭（它会占用 COM10），再重试。
+仍失败时可按住开发板 BOOT 键（或把 GPIO0 接 GND）后点按 RST，再执行烧录。
+
+本板实测：DTR 拉低 IO0、RTS 拉低 EN 的经典复位序列可以正常进入下载模式，
+`esptool` 的 `--before default-reset` 直接可用，无需手动按 BOOT。
+此前看到的失败是串口被占用/复位时序问题，并非自动下载电路故障。
+
+## 当前状态（2026-12-08）
+
+- ESP32 侧 EPD 驱动、图形层、配网、农历与时钟页代码已完成，编译通过并烧录运行。
+- 串口配网为交互式：`wifi_scan` → 选编号 → 输密码；板载 LED 接入状态指示。
+- 时钟页已去掉所有装饰标签，日期数字与汉字垂直居中，并增加农历显示。
+- 自动下载可用：`esptool --before default-reset` 无需按 BOOT（需先关闭串口监视器）。
+- 修复 100 Hz tick 下 `pdMS_TO_TICKS(1)=0` 导致全刷期间触发任务看门狗的问题。
+- 应用固件约 937 KB，1.5 MB 分区剩余约 39%。
+- 面板最终显示效果仍需使用者目视确认。
