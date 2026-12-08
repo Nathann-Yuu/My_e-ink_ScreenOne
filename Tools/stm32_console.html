@@ -1,0 +1,1318 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>STM32G4 控制台</title>
+<style>
+:root{
+  --bg:#d7dde5;--card:#f2f5f8;--ink:#22262b;--muted:#646c76;--line:#c9d0d9;
+  --accent:#0f766e;--accent-soft:#dff0ec;
+}
+*{box-sizing:border-box;scrollbar-width:thin}
+[hidden]{display:none!important}
+html,body{height:100%}
+body{margin:0;color:var(--ink);overflow:hidden;
+  background:linear-gradient(180deg,#dce2e9,#cfd6de);
+  font:14px/1.5 "Microsoft YaHei","PingFang SC","Noto Sans CJK SC",sans-serif}
+.wrap{height:100%;max-width:1240px;margin:0 auto;padding:10px 16px 12px;display:flex;flex-direction:column;gap:8px}
+header{display:flex;align-items:center;justify-content:space-between;gap:12px}
+h1{font-size:18px;margin:0;letter-spacing:.3px}
+.sub{display:none}
+.badge{font-size:12px;padding:5px 11px;border-radius:999px;background:#dfe3e8;color:var(--muted);white-space:nowrap}
+.badge.on{background:var(--accent-soft);color:var(--accent)}
+.badge.manual{background:#f6e8d6;color:#8a5a11}
+.tabs{display:flex;gap:4px;background:#c7ced7;border-radius:12px;padding:3px}
+.tab{flex:1;border:0;background:transparent;padding:7px 6px;border-radius:9px;font:inherit;color:var(--muted);cursor:pointer}
+.tab.active{background:var(--card);color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.07)}
+main{flex:1;min-height:0}
+main>section{height:100%}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px;min-width:0}
+.card h2{font-size:14px;margin:0 0 8px}
+.choices{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.choice{border:1px solid var(--line);background:#fafbfc;border-radius:11px;padding:7px 12px;text-align:left;font:inherit;cursor:pointer;color:var(--ink)}
+.choice.active{border-color:var(--accent);background:var(--accent-soft)}
+.choice b{display:block;font-size:15px;margin-bottom:1px}
+.choice small{color:var(--muted);font-size:12px}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chip{border:1px solid var(--line);background:#fbfcfd;border-radius:999px;padding:5px 12px;font:inherit;font-size:13px;cursor:pointer;color:var(--ink)}
+.chip.active{background:var(--ink);color:#fff;border-color:var(--ink)}
+label.field{display:block;margin-top:8px}
+label.field span{display:block;font-size:12px;color:var(--muted);margin-bottom:3px}
+input[type=text],textarea,select{width:100%;padding:8px 11px;border:1px solid var(--line);border-radius:9px;font:inherit;background:#fbfcfd;color:var(--ink)}
+textarea{min-height:64px;resize:vertical}
+.seg{display:flex;background:#e3e7ec;border-radius:9px;padding:3px;gap:3px}
+.seg button{flex:1;border:0;background:transparent;padding:6px 4px;border-radius:7px;font:inherit;font-size:13px;color:var(--muted);cursor:pointer;white-space:nowrap}
+.seg button.active{background:#fbfcfd;color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.06)}
+.preview-wrap{background:#dde1e6;border-radius:12px;padding:8px;display:flex;justify-content:center;min-width:0}
+canvas#preview{display:block;width:100%;max-width:400px;height:auto;background:#fff;border-radius:3px;border:1px solid #c6ccd4;image-rendering:pixelated}
+.btn{width:100%;border:0;border-radius:10px;padding:11px 12px;font:600 15px inherit;background:var(--accent);color:#fff;cursor:pointer}
+.btn:disabled{opacity:.5;cursor:default}
+.btn.secondary{background:#e6e9ee;color:var(--ink);font-weight:500}
+.btn.mini{padding:8px 6px;font-size:12.5px;border-radius:9px}
+.hint{color:var(--muted);font-size:12px;margin:4px 0 0}
+.status{font-size:12.5px;color:var(--muted);margin-top:6px;min-height:16px}
+.row{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:6px;flex-wrap:wrap}
+.row:first-of-type{margin-top:0}
+input[type=range]{width:100%;accent-color:var(--accent);margin:2px 0}
+.check{display:flex;align-items:center;gap:7px;font-size:13px}
+#drop{border:1.5px dashed #c6ccd4;border-radius:10px;padding:9px;text-align:center;color:var(--muted);cursor:pointer;font-size:13px;transition:border-color .15s,background .15s}
+#drop.drag{border-color:var(--accent);background:var(--accent-soft)}
+.kv{display:flex;justify-content:space-between;gap:16px;padding:7px 0;border-bottom:1px solid var(--line);font-size:13.5px}
+.kv:last-of-type{border:0}
+.kv span{color:var(--muted)}
+.kv b{font-weight:500;text-align:right;word-break:break-all}
+.push-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(350px,430px);gap:14px;height:100%;align-items:stretch}
+.push-left{grid-column:1;overflow:auto}
+.push-right{grid-column:2;overflow:auto}
+.block+.block{margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
+.opt-grid{display:grid;grid-template-columns:1fr 1fr;gap:9px 14px}
+.cap{display:block;font-size:12px;color:var(--muted);margin-bottom:3px}
+.mini-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.src-box{display:block;margin-bottom:8px}
+.src-label{font-size:12px;color:var(--muted);margin-bottom:4px}
+#src-preview{display:block;width:100%;height:150px;object-fit:contain;background:#eceff2;border:1px solid var(--line);border-radius:8px}
+@media(max-height:820px){#src-preview{height:96px}}
+.switch-row{display:flex;align-items:center;gap:7px;margin-top:6px;font-size:13px;cursor:pointer}
+.switch-row input{accent-color:var(--accent)}
+.head-actions{display:flex;align-items:center;gap:8px}
+.btn.small{width:auto;padding:8px 14px;font-size:13px;border-radius:10px}
+.raw-status{background:#e7ebef;border:1px solid var(--line);border-radius:8px;padding:8px 10px;
+  font:12px/1.5 Consolas,"Courier New",monospace;white-space:pre-wrap;word-break:break-word;
+  max-height:120px;overflow:auto;margin:10px 0 0;color:var(--ink)}
+.seg button:disabled{opacity:.4;cursor:default}
+input[type=range]:disabled{opacity:.45}
+#pane-text{margin-top:10px}
+#pane-text .chips{margin-bottom:2px}
+.tools-grid{display:grid;grid-template-columns:1fr 1fr;gap:0 26px}
+.tools-grid .row{margin-top:0}
+.tools-grid input[type=range]{margin-bottom:2px}
+.tool-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:6px}
+.two-col{display:grid;grid-template-columns:1fr 1fr;gap:14px;height:100%;align-items:start}
+.two-col .card{max-height:100%;overflow:auto}
+@media(max-width:900px){
+  body{overflow:auto}
+  .wrap{height:auto}
+  main>section{height:auto}
+  .push-grid{display:flex;flex-direction:column;height:auto}
+  .two-col{display:block;height:auto}
+}
+@media(max-width:620px){
+  .tools-grid{grid-template-columns:1fr}
+  .opt-grid{grid-template-columns:1fr}
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <div><h1>STM32G4 控制台</h1><div class="sub">USB 串口 · 图片与文字推送</div></div>
+  <div class="head-actions">
+    <span class="badge" id="badge">串口未连接</span>
+    <button class="btn small" id="serial-connect">连接串口</button>
+    <button class="btn small secondary" id="serial-disconnect" disabled>断开</button>
+  </div>
+</header>
+
+<nav class="tabs">
+  <button class="tab active" data-tab="push">推送</button>
+  <button class="tab" data-tab="device">设备</button>
+</nav>
+
+<main>
+<section id="tab-push">
+  <div class="push-grid">
+    <div class="card push-left">
+      <section class="block">
+        <h2>内容</h2>
+        <div class="choices">
+          <button class="choice active" data-mode="image"><b>图片</b><small>照片、截图、海报</small></button>
+          <button class="choice" data-mode="text"><b>文字模板</b><small>留言、清单、价签</small></button>
+        </div>
+        <div id="pane-image" style="margin-top:12px">
+          <div id="drop">点击选择图片，或拖拽到这里<br><small>PNG / JPG / WebP</small></div>
+          <input id="file" type="file" accept="image/*" hidden>
+        </div>
+        <div id="pane-text" hidden>
+          <div class="chips" id="templates">
+            <button class="chip active" data-tpl="big">大字</button>
+            <button class="chip" data-tpl="note">留言</button>
+            <button class="chip" data-tpl="todo">清单</button>
+            <button class="chip" data-tpl="price">价签</button>
+            <button class="chip" data-tpl="plate">门牌</button>
+          </div>
+          <label class="field"><span>字体（下拉选择，自动读取本机字体）</span>
+            <select id="font-select"></select>
+          </label>
+          <input type="text" id="font-custom" placeholder="输入已安装字体名称，如 霞鹜文楷" hidden>
+          <p class="hint" id="font-hint" style="margin-top:4px"></p>
+          <div id="tpl-fields"></div>
+        </div>
+      </section>
+
+      <section class="block">
+        <h2>排版</h2>
+        <div class="opt-grid">
+          <div>
+            <span class="cap">方向</span>
+            <div class="seg" id="orient">
+              <button data-v="land" class="active">横屏 250×122</button>
+              <button data-v="port">竖屏 122×250</button>
+            </div>
+          </div>
+          <div id="fit-row">
+            <span class="cap">缩放</span>
+            <div class="seg" id="fit">
+              <button data-v="contain" class="active">适应</button>
+              <button data-v="cover">填满</button>
+              <button data-v="stretch">拉伸</button>
+            </div>
+          </div>
+          <div id="dither-row">
+            <span class="cap">抖动</span>
+            <div class="seg" id="dither">
+              <button data-v="fs" class="active">误差扩散</button>
+              <button data-v="bayer">网点</button>
+              <button data-v="none">关闭</button>
+            </div>
+          </div>
+          <div>
+            <span class="cap">旋转</span>
+            <div class="seg" id="rotate">
+              <button data-v="0" class="active">0°</button>
+              <button data-v="90">90°</button>
+              <button data-v="180">180°</button>
+              <button data-v="270">270°</button>
+            </div>
+          </div>
+        </div>
+        <div class="row" id="flips-row" style="justify-content:flex-start;gap:24px;margin-top:10px">
+          <label class="check"><input type="checkbox" id="fliph"> 水平翻转</label>
+          <label class="check"><input type="checkbox" id="flipv"> 垂直翻转</label>
+        </div>
+        <p class="hint" id="fit-info"></p>
+      </section>
+
+      <section class="block" id="image-tools">
+        <h2>图片处理</h2>
+        <p class="hint" style="margin-top:0">彩色图片按亮度转黑白；设备为黑白屏，灰度靠抖动模拟。</p>
+        <div class="tools-grid">
+          <div>
+            <div class="row"><span>亮度</span><span class="hint" id="bright-label" style="margin:0">0</span></div>
+            <input type="range" id="bright" min="-100" max="100" value="0">
+          </div>
+          <div>
+            <div class="row"><span>对比度</span><span class="hint" id="contrast-label" style="margin:0">1.00</span></div>
+            <input type="range" id="contrast" min="50" max="300" value="100">
+          </div>
+          <div>
+            <div class="row"><span>伽马</span><span class="hint" id="gamma-label" style="margin:0">1.00</span></div>
+            <input type="range" id="gamma" min="50" max="200" value="100">
+          </div>
+          <div>
+            <div class="row"><span>阈值</span><span class="hint" id="thr-label" style="margin:0">128</span></div>
+            <input type="range" id="thr" min="0" max="255" value="128">
+          </div>
+        </div>
+        <div class="tool-actions">
+          <button class="btn secondary mini" id="auto-contrast">自动对比度</button>
+          <button class="btn secondary mini" id="reset-img">重置图片处理</button>
+        </div>
+        <div class="row" style="justify-content:flex-start">
+          <label class="check"><input type="checkbox" id="invert"> 反色（黑白互换）</label>
+          <span class="hint" id="thr-hint" style="margin:0"></span>
+        </div>
+      </section>
+    </div>
+
+    <div class="card push-right">
+      <h2>预览</h2>
+      <div class="src-box" id="src-box" hidden>
+        <div class="src-label">原图</div>
+        <img id="src-preview" alt="原图预览">
+      </div>
+      <div class="preview-wrap"><canvas id="preview" width="250" height="122"></canvas></div>
+      <label class="switch-row"><input type="checkbox" id="gray"> 灰度预览<span class="hint" style="margin:0">仅看明暗，推送仍为黑白</span></label>
+      <p class="hint" id="preview-note">预览就是实际发送的 1bpp 像素；推送后设备整屏刷新约 6 秒。</p>
+      <div class="tool-actions">
+        <button class="btn" id="push">推送到屏幕</button>
+        <button class="btn secondary" id="push-clock">回到时钟页</button>
+      </div>
+      <div class="status" id="push-status"></div>
+
+      <section class="block">
+        <h2>显示控制</h2>
+        <div class="mini-grid">
+          <button class="btn secondary mini" data-action="partial">局刷当前画面</button>
+          <button class="btn secondary mini" data-action="refresh">整屏刷新</button>
+          <button class="btn secondary mini" data-action="baseline">建立基准</button>
+          <button class="btn secondary mini" data-action="clear">清屏（白）</button>
+          <button class="btn secondary mini" data-action="test">演示图案</button>
+          <button class="btn secondary mini" data-action="clock">回到时钟页</button>
+        </div>
+        <div class="status" id="ctl-status"></div>
+        <p class="hint">推送到设备后整屏刷新约 6 秒；局刷约 0.5 秒，但需要先“建立基准”。</p>
+      </section>
+    </div>
+  </div>
+</section>
+
+<section id="tab-device" hidden>
+  <div class="two-col">
+    <div class="card">
+      <h2>串口连接</h2>
+      <div class="kv"><span>状态</span><b id="s-state">未连接</b></div>
+      <div class="kv"><span>端口</span><b id="s-port">–</b></div>
+      <div class="kv"><span>波特率</span><b id="s-baud">115200（USB 不使用）</b></div>
+      <label class="field"><span>连接参数</span>
+        <select id="baud">
+          <option>115200</option><option>9600</option><option>57600</option>
+          <option>230400</option><option>460800</option><option>921600</option>
+        </select>
+      </label>
+      <p class="hint">Web Serial 需要桌面版 Chrome/Edge；连接前请关闭 VS Code 串口监视器等占用 COM 口的程序。USB CDC 下波特率不生效。</p>
+    </div>
+    <div class="card">
+      <h2>设备状态</h2>
+      <div class="kv"><span>面板</span><b id="d-panel">–</b></div>
+      <div class="kv"><span>尺寸</span><b id="d-size">–</b></div>
+      <div class="kv"><span>旋转</span><b id="d-rot">–</b></div>
+      <div class="kv"><span>BUSY</span><b id="d-busy">–</b></div>
+      <div class="kv"><span>帧缓冲</span><b id="d-fb">–</b></div>
+      <div class="kv"><span>时钟</span><b id="d-clock">–</b></div>
+      <div class="kv"><span>运行时长</span><b id="d-uptime">–</b></div>
+      <div class="kv"><span>极性 / LED</span><b id="d-inv">–</b></div>
+      <div class="tool-actions">
+        <button class="btn secondary mini" id="dev-refresh">刷新状态</button>
+        <button class="btn secondary mini" id="clock-stop">停止时钟</button>
+      </div>
+      <pre class="raw-status" id="d-raw">未连接串口</pre>
+    </div>
+  </div>
+</section>
+</main>
+</div>
+
+<script>
+const W = 250, H = 122, STRIDE = 32;
+const FONT_LIST = [
+  'Microsoft YaHei', '宋体', '黑体', '楷体', '仿宋', '等线', '幼圆',
+  'Arial', 'Times New Roman', 'Georgia', 'Consolas',
+];
+const $ = (s) => document.querySelector(s);
+
+const state = {
+  mode: 'image',
+  template: 'big',
+  fontName: 'Microsoft YaHei',
+  orient: 'land',
+  fit: 'contain',
+  threshold: 128,
+  dither: 'fs',
+  invert: false,
+  brightness: 0,
+  contrast: 1,
+  gamma: 1,
+  rotate: 0,
+  flipH: false,
+  flipV: false,
+  gray: false,
+  img: null,
+  work: null,
+  fitInfo: '',
+  fields: {},
+};
+try {
+  const savedFont = localStorage.getItem('screenone.font');
+  if (savedFont) state.fontName = savedFont;
+} catch (e) {}
+
+const font = () => {
+  const n = (state.fontName || '').trim().replace(/"/g, '');
+  const fallback = '"Microsoft YaHei","PingFang SC","Noto Sans CJK SC",sans-serif';
+  return n && n.toLowerCase() !== 'microsoft yahei' ? `"${n}",${fallback}` : fallback;
+};
+let lastBits = null;
+
+/* ---------- 模板 ---------- */
+const TEMPLATES = {
+  big: {
+    name: '大字',
+    fields: [
+      { k: 'text', label: '文字', value: '保持安静', placeholder: '1-6 个字' },
+    ],
+    render(ctx, w, h, f, k) {
+      const text = (f.text || ' ').trim() || ' ';
+      let size = Math.floor(84 * k);
+      for (;;) {
+        ctx.font = `700 ${size}px ${font()}`;
+        if (size <= 12 || ctx.measureText(text).width <= w - 16) break;
+        size -= 2;
+      }
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(text, w / 2, h / 2);
+    },
+  },
+  note: {
+    name: '留言',
+    fields: [
+      { k: 'title', label: '标题', value: '留言' },
+      { k: 'body', label: '内容', value: '出门记得带伞。', multiline: true },
+    ],
+    render(ctx, w, h, f, k) {
+      const ts = Math.floor(24 * k);
+      const bs = Math.floor(16 * k);
+      const lh = Math.floor(bs * 1.5);
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'top';
+      ctx.font = `700 ${ts}px ${font()}`;
+      ctx.fillText(f.title || '留言', 10, 10);
+      ctx.font = `${bs}px ${font()}`;
+      const lines = wrapLines(ctx, f.body || '', w - 20);
+      let y = 10 + ts + 8;
+      for (const line of lines) {
+        if (y + bs > h - 8) break;
+        ctx.fillText(line, 10, y);
+        y += lh;
+      }
+    },
+  },
+  todo: {
+    name: '清单',
+    fields: [
+      { k: 'title', label: '标题', value: '今日清单' },
+      { k: 'items', label: '条目（每行一条，[x] 表示已完成）', value: '[x] 取快递\n买牛奶\n给花浇水', multiline: true },
+    ],
+    render(ctx, w, h, f, k) {
+      const ts = Math.floor(22 * k);
+      const is = Math.floor(16 * k);
+      const lh = Math.floor(is * 1.6);
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.font = `700 ${ts}px ${font()}`;
+      ctx.fillText(f.title || '今日清单', 10, 12 + ts / 2);
+      let y = 12 + ts + 6;
+      ctx.font = `${is}px ${font()}`;
+      const items = (f.items || '').split('\n').filter((s) => s.trim()).slice(0, 6);
+      for (const raw of items) {
+        const checked = /^\[x\]\s*/i.test(raw);
+        const text = raw.replace(/^\[x\]\s*/i, '');
+        const box = is;
+        ctx.lineWidth = Math.max(1, Math.round(1.4 * k));
+        ctx.strokeRect(10, y + (lh - box) / 2, box, box);
+        if (checked) {
+          ctx.beginPath();
+          ctx.moveTo(10 + box * 0.2, y + lh / 2);
+          ctx.lineTo(10 + box * 0.45, y + lh / 2 + box * 0.25);
+          ctx.lineTo(10 + box * 0.82, y + lh / 2 - box * 0.25);
+          ctx.stroke();
+        }
+        ctx.fillText(text, 10 + box + 8, y + lh / 2);
+        y += lh;
+      }
+    },
+  },
+  price: {
+    name: '价签',
+    fields: [
+      { k: 'name', label: '商品', value: '手冲咖啡' },
+      { k: 'price', label: '价格', value: '18.00' },
+      { k: 'unit', label: '规格 / 单位', value: '中杯 · 350ml' },
+    ],
+    render(ctx, w, h, f, k) {
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'top';
+      ctx.font = `${Math.floor(18 * k)}px ${font()}`;
+      ctx.fillText(f.name || '商品名称', 10, 10);
+      ctx.font = `700 ${Math.floor(56 * k)}px ${font()}`;
+      ctx.fillText('¥ ' + (f.price || '0.00'), 10, Math.floor(34 * k));
+      ctx.font = `${Math.floor(13 * k)}px ${font()}`;
+      ctx.textAlign = 'right';
+      ctx.fillText(f.unit || '', w - 10, h - Math.floor(22 * k));
+    },
+  },
+  plate: {
+    name: '门牌',
+    fields: [
+      { k: 'number', label: '编号', value: '302' },
+      { k: 'label', label: '名称', value: '会议室 · 静思' },
+    ],
+    render(ctx, w, h, f, k) {
+      const num = (f.number || ' ').trim() || ' ';
+      let size = Math.floor(92 * k);
+      for (;;) {
+        ctx.font = `700 ${size}px ${font()}`;
+        if (size <= 12 || ctx.measureText(num).width <= w - 20) break;
+        size -= 2;
+      }
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(num, w / 2, h * 0.42);
+      ctx.font = `${Math.floor(20 * k)}px ${font()}`;
+      ctx.fillText(f.label || '', w / 2, h * 0.82);
+    },
+  },
+};
+
+function wrapLines(ctx, text, maxWidth) {
+  const out = [];
+  let line = '';
+  for (const ch of text) {
+    if (ch === '\n') { out.push(line); line = ''; continue; }
+    const test = line + ch;
+    if (line && ctx.measureText(test).width > maxWidth) { out.push(line); line = ch; }
+    else { line = test; }
+  }
+  out.push(line);
+  return out;
+}
+
+/* ---------- 渲染 ---------- */
+function renderFields() {
+  const tpl = TEMPLATES[state.template];
+  if (!state.fields[state.template]) {
+    state.fields[state.template] = {};
+    for (const f of tpl.fields) state.fields[state.template][f.k] = f.value;
+  }
+  const box = $('#tpl-fields');
+  box.innerHTML = '';
+  for (const f of tpl.fields) {
+    const label = document.createElement('label');
+    label.className = 'field';
+    const cap = document.createElement('span');
+    cap.textContent = f.label;
+    const input = f.multiline ? document.createElement('textarea') : document.createElement('input');
+    if (!f.multiline) input.type = 'text';
+    input.value = state.fields[state.template][f.k] || '';
+    input.placeholder = f.placeholder || '';
+    input.addEventListener('input', () => {
+      state.fields[state.template][f.k] = input.value;
+      updatePreview();
+    });
+    label.append(cap, input);
+    box.appendChild(label);
+  }
+}
+
+function prepareImage() {
+  const img = state.work;
+  const swap = state.rotate === 90 || state.rotate === 270;
+  const c = document.createElement('canvas');
+  c.width = swap ? img.height : img.width;
+  c.height = swap ? img.width : img.height;
+  const x = c.getContext('2d');
+  x.translate(c.width / 2, c.height / 2);
+  x.rotate(state.rotate * Math.PI / 180);
+  x.scale(state.flipH ? -1 : 1, state.flipV ? -1 : 1);
+  x.drawImage(img, -img.width / 2, -img.height / 2);
+  return c;
+}
+
+function drawImage(ctx, w, h) {
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, w, h);
+  state.fitInfo = '';
+  if (!state.img) {
+    ctx.fillStyle = '#9aa1ab';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = `16px ${font()}`;
+    ctx.fillText('选择图片后在这里预览', w / 2, h / 2);
+    return;
+  }
+  const src = prepareImage();
+  const iw = src.width, ih = src.height;
+  let sx = 0, sy = 0, sw = iw, sh = ih, dx = 0, dy = 0, dw = w, dh = h;
+  if (state.fit === 'contain') {
+    const r = Math.min(w / iw, h / ih);
+    dw = iw * r; dh = ih * r;
+    dx = (w - dw) / 2; dy = (h - dh) / 2;
+    state.fitInfo = `适应：缩放 ${Math.round(r * 100)}%` +
+      (dw < w - 0.5 || dh < h - 0.5 ? ' · 两侧留白' : ' · 刚好铺满');
+  } else if (state.fit === 'cover') {
+    const r = Math.max(w / iw, h / ih);
+    sw = w / r; sh = h / r;
+    sx = (iw - sw) / 2; sy = (ih - sh) / 2;
+    state.fitInfo = `填满：缩放 ${Math.round(r * 100)}% · 裁切超出部分`;
+  } else {
+    state.fitInfo = '拉伸：铺满整个屏幕，比例会变形';
+  }
+  ctx.drawImage(src, sx, sy, sw, sh, dx, dy, dw, dh);
+}
+
+function compose() {
+  const portrait = state.orient === 'port';
+  const src = document.createElement('canvas');
+  src.width = portrait ? 122 : 250;
+  src.height = portrait ? 250 : 122;
+  const sctx = src.getContext('2d');
+  if (state.mode === 'image') {
+    drawImage(sctx, src.width, src.height);
+  } else {
+    sctx.fillStyle = '#fff';
+    sctx.fillRect(0, 0, src.width, src.height);
+    sctx.fillStyle = '#000';
+    sctx.strokeStyle = '#000';
+    const k = Math.min(src.width / 250, src.height / 122);
+    TEMPLATES[state.template].render(
+      sctx, src.width, src.height,
+      state.fields[state.template] || {}, k
+    );
+  }
+
+  const out = $('#preview');
+  out.width = W; out.height = H;
+  const octx = out.getContext('2d');
+  octx.fillStyle = '#fff';
+  octx.fillRect(0, 0, W, H);
+  octx.save();
+  if (portrait) { octx.translate(W, 0); octx.rotate(Math.PI / 2); }
+  octx.drawImage(src, 0, 0);
+  octx.restore();
+  return out;
+}
+
+function adjustLum(v) {
+  let x = v + state.brightness;
+  x = (x - 128) * state.contrast + 128;
+  x = 255 * Math.pow(Math.max(0, Math.min(255, x)) / 255, state.gamma);
+  return Math.max(0, Math.min(255, x));
+}
+
+const BAYER4 = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+
+function toMono(canvas) {
+  const data = canvas.getContext('2d').getImageData(0, 0, W, H).data;
+  const lum = new Float32Array(W * H);
+  for (let i = 0; i < W * H; i++) {
+    const v = 0.299 * data[i * 4] + 0.587 * data[i * 4 + 1] + 0.114 * data[i * 4 + 2];
+    lum[i] = state.mode === 'image' ? adjustLum(v) : v;
+  }
+  const bits = new Uint8Array(STRIDE * H);
+  const put = (idx, black) => {
+    if (!black) return;
+    const y = (idx / W) | 0;
+    const x = idx % W;
+    bits[y * STRIDE + (x >> 3)] |= 0x80 >> (x & 7);
+  };
+  const thr = state.mode === 'image' ? state.threshold : 128;
+  const mode = state.mode === 'image' ? state.dither : 'none';
+
+  if (mode === 'none') {
+    for (let i = 0; i < W * H; i++) {
+      let black = lum[i] < thr;
+      if (state.invert) black = !black;
+      put(i, black);
+    }
+  } else if (mode === 'bayer') {
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        const level = Math.max(0, Math.min(255,
+          thr - 128 + (BAYER4[(y & 3) * 4 + (x & 3)] + 0.5) * 255 / 16));
+        let black = lum[y * W + x] < level;
+        if (state.invert) black = !black;
+        put(y * W + x, black);
+      }
+    }
+  } else {
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        const i = y * W + x;
+        const old = lum[i];
+        const nv = old < thr ? 0 : 255;
+        const err = old - nv;
+        let black = nv === 0;
+        if (state.invert) black = !black;
+        put(i, black);
+        if (x + 1 < W) lum[i + 1] += err * 7 / 16;
+        if (y + 1 < H) {
+          if (x > 0) lum[i + W - 1] += err * 3 / 16;
+          lum[i + W] += err * 5 / 16;
+          if (x + 1 < W) lum[i + W + 1] += err * 1 / 16;
+        }
+      }
+    }
+  }
+  return bits;
+}
+
+function paintMono(canvas, bits) {
+  const octx = canvas.getContext('2d');
+  const img = octx.createImageData(W, H);
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const black = bits[y * STRIDE + (x >> 3)] & (0x80 >> (x & 7));
+      const v = black ? 0 : 255;
+      const i = (y * W + x) * 4;
+      img.data[i] = img.data[i + 1] = img.data[i + 2] = v;
+      img.data[i + 3] = 255;
+    }
+  }
+  octx.putImageData(img, 0, 0);
+}
+
+function paintGray(canvas) {
+  const octx = canvas.getContext('2d');
+  const d = octx.getImageData(0, 0, W, H);
+  const a = d.data;
+  for (let i = 0; i < a.length; i += 4) {
+    const v = adjustLum(0.299 * a[i] + 0.587 * a[i + 1] + 0.114 * a[i + 2]);
+    a[i] = a[i + 1] = a[i + 2] = v;
+    a[i + 3] = 255;
+  }
+  octx.putImageData(d, 0, 0);
+}
+
+function updatePreview() {
+  const canvas = compose();
+  lastBits = toMono(canvas);
+  const grayMode = state.mode === 'image' && state.gray;
+  if (grayMode) paintGray(canvas);
+  else paintMono(canvas, lastBits);
+  $('#preview-note').textContent = grayMode
+    ? '当前是灰度预览（仅用于看明暗）；实际推送仍按抖动转成黑白。'
+    : '预览就是实际发送的 1bpp 像素；推送后设备整屏刷新约 6 秒。';
+  $('#fit-info').textContent = state.mode === 'image' ? (state.fitInfo || '') : '';
+  const canPush = connected && (state.mode === 'text' || !!state.img);
+  $('#push').disabled = !canPush;
+}
+
+/* ---------- Web Serial ---------- */
+let port = null;
+let writer = null;
+let reader = null;
+let connected = false;
+let keepReading = false;
+let lineQueue = [];
+let pendingLine = null;
+let lineBuf = '';
+let decoder = null;
+const encoder = new TextEncoder();
+let opChain = Promise.resolve();
+
+function serialTask(fn) {
+  const p = opChain.then(fn, fn);
+  opChain = p.catch(() => {});
+  return p;
+}
+
+function pushLine(raw) {
+  const line = raw.replace(/^(?:EPD> )+/, '').trimEnd();
+  if (!line.trim()) return;
+  if (pendingLine) {
+    const p = pendingLine;
+    pendingLine = null;
+    p.resolve(line);
+  } else {
+    lineQueue.push(line);
+  }
+}
+
+function readLine(timeout = 3000) {
+  if (lineQueue.length) return Promise.resolve(lineQueue.shift());
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      if (pendingLine) pendingLine = null;
+      reject(new Error('等待设备应答超时'));
+    }, timeout);
+    pendingLine = {
+      resolve: (v) => { clearTimeout(timer); resolve(v); },
+    };
+  });
+}
+
+async function writeLine(text) {
+  if (!writer) throw new Error('串口未连接');
+  await writer.write(encoder.encode(text + '\r'));
+}
+
+async function runCmd(text, timeout = 3000) {
+  await writeLine(text);
+  return readLine(timeout);
+}
+
+async function collectLines(firstTimeout = 5000, quiet = 350) {
+  const out = [];
+  try {
+    out.push(await readLine(firstTimeout));
+  } catch (e) {
+    return out;
+  }
+  for (;;) {
+    try {
+      out.push(await readLine(quiet));
+    } catch (e) {
+      break;
+    }
+  }
+  return out;
+}
+
+function onSerialData(value) {
+  if (!decoder) decoder = new TextDecoder();
+  lineBuf += decoder.decode(value, { stream: true });
+  let idx;
+  while ((idx = lineBuf.indexOf('\n')) >= 0) {
+    const line = lineBuf.slice(0, idx).replace(/\r$/, '');
+    lineBuf = lineBuf.slice(idx + 1);
+    pushLine(line);
+  }
+}
+
+function portLabel(p) {
+  if (!p) return '–';
+  const info = p.getInfo ? p.getInfo() : {};
+  if (info.usbVendorId != null) {
+    const vid = info.usbVendorId.toString(16).toUpperCase().padStart(4, '0');
+    const pid = info.usbProductId != null ? info.usbProductId.toString(16).toUpperCase().padStart(4, '0') : '----';
+    return `USB ${vid}:${pid}`;
+  }
+  return '串口已打开';
+}
+
+function setSerialUI(on) {
+  const badge = $('#badge');
+  badge.textContent = on ? '串口已连接' : '串口未连接';
+  badge.className = 'badge' + (on ? ' on' : '');
+  $('#serial-connect').disabled = on;
+  $('#serial-disconnect').disabled = !on;
+  $('#s-state').textContent = on ? '已连接' : '未连接';
+  $('#s-port').textContent = on ? portLabel(port) : '–';
+  $('#s-baud').textContent = `${$('#baud').value}（USB CDC 下不生效）`;
+  if (!on) {
+    ['#d-panel', '#d-size', '#d-rot', '#d-busy', '#d-fb', '#d-clock', '#d-uptime', '#d-inv']
+      .forEach((sel) => { $(sel).textContent = '–'; });
+    $('#d-raw').textContent = '未连接串口';
+  }
+  updatePreview();
+}
+
+async function readLoop() {
+  while (keepReading && port && port.readable) {
+    let r = null;
+    try {
+      r = port.readable.getReader();
+      reader = r;
+      while (keepReading) {
+        const { value, done } = await r.read();
+        if (done) break;
+        if (value && value.length) onSerialData(value);
+      }
+    } catch (e) {
+      if (keepReading) $('#push-status').textContent = '串口读取中断：' + (e.message || e);
+    } finally {
+      if (r) {
+        try { r.releaseLock(); } catch (e) {}
+      }
+      reader = null;
+    }
+  }
+  if (keepReading) {
+    keepReading = false;
+    await cleanupSerial('串口已断开');
+  }
+}
+
+async function cleanupSerial(message) {
+  keepReading = false;
+  try { if (reader) await reader.cancel(); } catch (e) {}
+  await new Promise((r) => setTimeout(r, 30));
+  try { if (writer) writer.releaseLock(); } catch (e) {}
+  writer = null;
+  try { if (port) await port.close(); } catch (e) {}
+  port = null;
+  reader = null;
+  connected = false;
+  lineQueue = [];
+  pendingLine = null;
+  lineBuf = '';
+  setSerialUI(false);
+  if (message) $('#push-status').textContent = message;
+}
+
+async function connectSerial() {
+  const st = $('#push-status');
+  if (!('serial' in navigator)) {
+    st.textContent = '此浏览器不支持 Web Serial，请使用桌面版 Chrome 或 Edge。';
+    return;
+  }
+  if (!window.isSecureContext) {
+    st.textContent = 'Web Serial 需要安全上下文：请用本地文件打开本页，或通过 localhost/HTTPS 访问。';
+    return;
+  }
+  try {
+    port = await navigator.serial.requestPort();
+    await port.open({ baudRate: +$('#baud').value });
+    writer = port.writable.getWriter();
+    decoder = new TextDecoder();
+    lineBuf = '';
+    lineQueue = [];
+    pendingLine = null;
+    keepReading = true;
+    connected = true;
+    setSerialUI(true);
+    readLoop();
+    st.textContent = '已连接，正在读取设备状态…';
+    refreshStatus();
+  } catch (e) {
+    st.textContent = '连接失败：' + (e.message || e) + '（请确认串口未被占用）';
+  }
+}
+
+/* ---------- 推送与控制 ---------- */
+async function pushBitmap(bits) {
+  if (!connected) throw new Error('请先连接串口');
+  return serialTask(async () => {
+    const ready = await runCmd('img 0 0 250 122 0 1 1', 4000);
+    if (!ready.startsWith('READY')) throw new Error(ready || '设备未进入上传状态');
+    for (let off = 0; off < bits.length; off += 64) {
+      const chunk = bits.subarray(off, Math.min(off + 64, bits.length));
+      const hex = Array.from(chunk, (b) => b.toString(16).padStart(2, '0')).join('');
+      const ack = await runCmd('data ' + hex, 3000);
+      if (!ack.startsWith('OK')) throw new Error(ack || '数据被拒绝');
+      $('#push-status').textContent = `上传 ${Math.min(off + 64, bits.length)}/${bits.length} 字节…`;
+    }
+    $('#push-status').textContent = '写入完成，整屏刷新约 6 秒…';
+    const end = await runCmd('end', 25000);
+    if (!end.includes('crc=')) throw new Error(end || '刷新失败');
+    return end;
+  });
+}
+
+$('#push').addEventListener('click', async () => {
+  if (!lastBits) return;
+  const btn = $('#push');
+  const st = $('#push-status');
+  btn.disabled = true;
+  const t0 = performance.now();
+  st.textContent = '准备上传…';
+  try {
+    await pushBitmap(lastBits);
+    st.textContent = `已推送 · ${((performance.now() - t0) / 1000).toFixed(1)} 秒`;
+    refreshStatus();
+  } catch (e) {
+    st.textContent = '推送失败：' + e.message;
+  } finally {
+    updatePreview();
+  }
+});
+
+const CONTROLS = {
+  partial: { cmd: 'pflush', ok: '局刷完成', timeout: 8000 },
+  refresh: { cmd: 'flush', ok: '整屏刷新完成', timeout: 25000 },
+  baseline: { cmd: 'pbase', ok: '基准已写入', timeout: 25000 },
+  clear: { cmd: 'clear w', ok: '已清屏', timeout: 25000 },
+  test: { cmd: 'demo', ok: '演示图案已刷新', timeout: 25000 },
+  clock: { cmd: 'clock', ok: '已回到时钟页', timeout: 8000 },
+};
+
+async function control(action) {
+  const st = $('#ctl-status');
+  if (!connected) { st.textContent = '请先连接串口'; return; }
+  const c = CONTROLS[action];
+  if (!c) { st.textContent = '未知操作'; return; }
+  st.textContent = '执行中…';
+  try {
+    await serialTask(async () => {
+      await writeLine(c.cmd);
+      await collectLines(c.timeout, 400);
+    });
+    st.textContent = c.ok;
+    refreshStatus();
+  } catch (e) {
+    st.textContent = '失败：' + e.message;
+  }
+}
+
+document.querySelectorAll('[data-action]').forEach((b) => {
+  b.addEventListener('click', () => control(b.dataset.action));
+});
+
+/* ---------- 状态 ---------- */
+function fmtUptime(sec) {
+  const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60);
+  return h ? `${h} 小时 ${m} 分` : `${m} 分 ${sec % 60} 秒`;
+}
+
+async function doStatus() {
+  await writeLine('status');
+  return collectLines(5000, 350);
+}
+
+function renderStatus(lines) {
+  const raw = lines.join('\n');
+  $('#d-raw').textContent = raw;
+  const m = raw.match(/EPD (\d+) x (\d+) \(logical (\d+) x (\d+)\), rot=(\d+), (.+)/);
+  if (m) {
+    $('#d-panel').textContent = m[6];
+    $('#d-size').textContent = `${m[1]}×${m[2]}（逻辑 ${m[3]}×${m[4]}）`;
+    $('#d-rot').textContent = m[5] + '°';
+  }
+  const b = raw.match(/BUSY=(\d+)\s+uptime=(\d+) ms\s+LED=(\d+)\s+inv=(\d+)/);
+  if (b) {
+    $('#d-busy').textContent = b[1];
+    $('#d-uptime').textContent = fmtUptime(Math.floor(+b[2] / 1000));
+    $('#d-inv').textContent = `inv=${b[4]} · LED=${b[3]}`;
+  }
+  const fb = raw.match(/framebuffer: (.+)/);
+  if (fb) $('#d-fb').textContent = fb[1];
+  const clk = raw.match(/clock: (\d\d:\d\d:\d\d) ticks=(\d+)/);
+  const badge = $('#badge');
+  if (clk) {
+    $('#d-clock').textContent = `${clk[1]} · ${clk[2]} 次`;
+    badge.textContent = '时钟运行';
+    badge.className = 'badge on';
+  } else {
+    $('#d-clock').textContent = '已停止';
+    if (connected) {
+      badge.textContent = '串口已连接';
+      badge.className = 'badge on';
+    }
+  }
+}
+
+async function refreshStatus() {
+  if (!connected) return;
+  try {
+    const lines = await serialTask(doStatus);
+    renderStatus(lines);
+  } catch (e) {
+    $('#d-raw').textContent = '读取状态失败：' + e.message;
+  }
+}
+
+$('#serial-connect').addEventListener('click', connectSerial);
+$('#serial-disconnect').addEventListener('click', async () => {
+  if (port) await cleanupSerial('已断开串口');
+});
+
+if ('serial' in navigator) {
+  navigator.serial.addEventListener('disconnect', (e) => {
+    if (port && e.target === port) cleanupSerial('串口已断开');
+  });
+}
+
+/* ---------- 交互 ---------- */
+document.querySelectorAll('.tab').forEach((b) => {
+  b.addEventListener('click', () => {
+    document.querySelectorAll('.tab').forEach((x) => x.classList.toggle('active', x === b));
+    document.querySelectorAll('main > section').forEach((s) => {
+      s.hidden = s.id !== 'tab-' + b.dataset.tab;
+    });
+  });
+});
+
+document.querySelectorAll('[data-mode]').forEach((b) => {
+  b.addEventListener('click', () => {
+    state.mode = b.dataset.mode;
+    document.querySelectorAll('[data-mode]').forEach((x) => x.classList.toggle('active', x === b));
+    $('#pane-image').hidden = state.mode !== 'image';
+    $('#pane-text').hidden = state.mode !== 'text';
+    $('#fit-row').hidden = state.mode !== 'image';
+    $('#dither-row').hidden = state.mode !== 'image';
+    $('#flips-row').hidden = state.mode !== 'image';
+    $('#image-tools').hidden = state.mode !== 'image';
+    $('#src-box').hidden = state.mode !== 'image' || !state.img;
+    updatePreview();
+  });
+});
+
+document.querySelectorAll('#templates .chip').forEach((b) => {
+  b.addEventListener('click', () => {
+    state.template = b.dataset.tpl;
+    document.querySelectorAll('#templates .chip').forEach((x) => x.classList.toggle('active', x === b));
+    renderFields();
+    updatePreview();
+  });
+});
+
+document.querySelectorAll('#orient button').forEach((b) => {
+  b.addEventListener('click', () => {
+    state.orient = b.dataset.v;
+    document.querySelectorAll('#orient button').forEach((x) => x.classList.toggle('active', x === b));
+    updatePreview();
+  });
+});
+
+document.querySelectorAll('#fit button').forEach((b) => {
+  b.addEventListener('click', () => {
+    state.fit = b.dataset.v;
+    document.querySelectorAll('#fit button').forEach((x) => x.classList.toggle('active', x === b));
+    updatePreview();
+  });
+});
+
+document.querySelectorAll('#dither button').forEach((b) => {
+  b.addEventListener('click', () => {
+    state.dither = b.dataset.v;
+    document.querySelectorAll('#dither button').forEach((x) => x.classList.toggle('active', x === b));
+    updatePreview();
+  });
+});
+$('#invert').addEventListener('change', (e) => { state.invert = e.target.checked; updatePreview(); });
+
+$('#bright').addEventListener('input', (e) => {
+  state.brightness = +e.target.value;
+  $('#bright-label').textContent = state.brightness;
+  updatePreview();
+});
+$('#contrast').addEventListener('input', (e) => {
+  state.contrast = +e.target.value / 100;
+  $('#contrast-label').textContent = state.contrast.toFixed(2);
+  updatePreview();
+});
+$('#gamma').addEventListener('input', (e) => {
+  state.gamma = +e.target.value / 100;
+  $('#gamma-label').textContent = state.gamma.toFixed(2);
+  updatePreview();
+});
+document.querySelectorAll('#rotate button').forEach((b) => {
+  b.addEventListener('click', () => {
+    state.rotate = +b.dataset.v;
+    document.querySelectorAll('#rotate button').forEach((x) => x.classList.toggle('active', x === b));
+    updatePreview();
+  });
+});
+$('#fliph').addEventListener('change', (e) => { state.flipH = e.target.checked; updatePreview(); });
+$('#flipv').addEventListener('change', (e) => { state.flipV = e.target.checked; updatePreview(); });
+$('#gray').addEventListener('change', (e) => {
+  state.gray = e.target.checked;
+  syncGrayLock();
+  updatePreview();
+});
+
+function syncGrayLock() {
+  const on = state.gray;
+  document.querySelectorAll('#dither button').forEach((b) => { b.disabled = on; });
+  $('#thr').disabled = on;
+  $('#thr-hint').textContent = on ? '灰度预览时不参与计算' : '';
+}
+
+$('#reset-img').addEventListener('click', () => {
+  state.brightness = 0; state.contrast = 1; state.gamma = 1;
+  state.rotate = 0; state.flipH = false; state.flipV = false;
+  state.dither = 'fs'; state.threshold = 128; state.invert = false;
+  $('#bright').value = 0; $('#bright-label').textContent = '0';
+  $('#contrast').value = 100; $('#contrast-label').textContent = '1.00';
+  $('#gamma').value = 100; $('#gamma-label').textContent = '1.00';
+  $('#thr').value = 128; $('#thr-label').textContent = '128';
+  $('#fliph').checked = false; $('#flipv').checked = false;
+  $('#invert').checked = false;
+  document.querySelectorAll('#rotate button').forEach((x) => x.classList.toggle('active', x.dataset.v === '0'));
+  document.querySelectorAll('#dither button').forEach((x) => x.classList.toggle('active', x.dataset.v === 'fs'));
+  updatePreview();
+});
+
+$('#push-clock').addEventListener('click', async () => {
+  const st = $('#push-status');
+  if (!connected) { st.textContent = '请先连接串口'; return; }
+  st.textContent = '正在返回时钟页…';
+  try {
+    await serialTask(async () => {
+      await writeLine('clock');
+      await collectLines(8000, 400);
+    });
+    st.textContent = '已返回时钟页';
+    refreshStatus();
+  } catch (e) {
+    st.textContent = '操作失败：' + e.message;
+  }
+});
+
+$('#clock-stop').addEventListener('click', async () => {
+  const st = $('#ctl-status');
+  if (!connected) { st.textContent = '请先连接串口'; return; }
+  st.textContent = '正在停止时钟…';
+  try {
+    await serialTask(async () => {
+      await writeLine('clock stop');
+      await collectLines(3000, 300);
+    });
+    st.textContent = '时钟已停止';
+    refreshStatus();
+  } catch (e) {
+    st.textContent = '失败：' + e.message;
+  }
+});
+
+$('#thr').addEventListener('input', (e) => {
+  state.threshold = +e.target.value;
+  $('#thr-label').textContent = state.threshold;
+  updatePreview();
+});
+
+$('#auto-contrast').addEventListener('click', () => {
+  if (!state.work) return;
+  const c = prepareImage();
+  const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+  const hist = new Uint32Array(256);
+  let n = 0;
+  for (let i = 0; i < d.length; i += 4) {
+    if (d[i + 3] < 8) continue;
+    const v = Math.round(0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]);
+    hist[v]++;
+    n++;
+  }
+  if (!n) return;
+  const pick = (p) => {
+    const target = n * p;
+    let acc = 0;
+    for (let v = 0; v < 256; v++) { acc += hist[v]; if (acc >= target) return v; }
+    return 255;
+  };
+  const lo = pick(0.02), hi = pick(0.98);
+  if (hi <= lo + 8) return;
+  const gain = Math.min(3, Math.max(0.5, 255 / (hi - lo)));
+  const bright = Math.max(-100, Math.min(100, Math.round(128 - 128 / gain - lo)));
+  state.contrast = gain;
+  state.brightness = bright;
+  $('#contrast').value = Math.round(gain * 100);
+  $('#contrast-label').textContent = gain.toFixed(2);
+  $('#bright').value = bright;
+  $('#bright-label').textContent = bright;
+  updatePreview();
+});
+
+$('#dev-refresh').addEventListener('click', refreshStatus);
+
+const fontSel = $('#font-select');
+const fontHint = $('#font-hint');
+const fontCustom = $('#font-custom');
+const CUSTOM = '__custom__';
+let fontsTried = false;
+let extraFonts = [];
+try { extraFonts = JSON.parse(localStorage.getItem('screenone.fonts') || '[]'); } catch (e) {}
+function saveExtraFonts() {
+  try { localStorage.setItem('screenone.fonts', JSON.stringify(extraFonts)); } catch (e) {}
+}
+
+function fillFontOptions(names) {
+  const cur = state.fontName;
+  const list = names.slice();
+  for (const n of extraFonts) if (!list.includes(n)) list.push(n);
+  if (cur && !list.includes(cur)) list.unshift(cur);
+  fontSel.innerHTML = '';
+  for (const name of list) {
+    const o = document.createElement('option');
+    o.value = name;
+    o.textContent = name;
+    fontSel.appendChild(o);
+  }
+  const o = document.createElement('option');
+  o.value = CUSTOM;
+  o.textContent = '自定义字体…';
+  fontSel.appendChild(o);
+  fontSel.value = cur;
+}
+
+function showCustom(on) {
+  fontCustom.hidden = !on;
+  if (on) {
+    fontCustom.value = state.fontName;
+    fontCustom.focus();
+  }
+}
+
+async function loadLocalFonts() {
+  if (fontsTried) return;
+  fontsTried = true;
+  if (!('queryLocalFonts' in window)) {
+    fontHint.textContent = window.isSecureContext
+      ? '此浏览器不支持读取本机字体列表；可选“自定义字体”输入。'
+      : '通过 HTTP 访问时浏览器不提供字体列表；请选“自定义字体”输入已安装的字体名称（会记住）。';
+    return;
+  }
+  fontHint.textContent = '正在读取本机字体…';
+  try {
+    const fonts = await window.queryLocalFonts();
+    const families = [...new Set(fonts.map((f) => f.family))].sort((a, b) => a.localeCompare(b, 'zh'));
+    if (families.length) {
+      fillFontOptions(families);
+      fontHint.textContent = `已读取 ${families.length} 个本机字体（若下拉列表未更新，请再点一次）`;
+    } else {
+      fontHint.textContent = '未读取到本机字体，仅显示常用字体与自定义输入。';
+    }
+  } catch (e) {
+    fontHint.textContent = '未授权读取本机字体；可再点一次下拉框重试，或选“自定义字体”输入。';
+  }
+}
+
+fillFontOptions(FONT_LIST);
+fontSel.addEventListener('focus', loadLocalFonts);
+fontSel.addEventListener('pointerdown', loadLocalFonts);
+fontSel.addEventListener('change', () => {
+  if (fontSel.value === CUSTOM) { showCustom(true); return; }
+  showCustom(false);
+  state.fontName = fontSel.value;
+  try { localStorage.setItem('screenone.font', state.fontName); } catch (e) {}
+  updatePreview();
+});
+fontCustom.addEventListener('input', () => {
+  const v = fontCustom.value.trim();
+  if (!v) return;
+  state.fontName = v;
+  if (!extraFonts.includes(v)) { extraFonts.push(v); saveExtraFonts(); }
+  if (![...fontSel.options].some((o) => o.value === v)) {
+    const o = document.createElement('option');
+    o.value = v;
+    o.textContent = v;
+    fontSel.insertBefore(o, fontSel.lastElementChild);
+  }
+  fontSel.value = v;
+  try { localStorage.setItem('screenone.font', v); } catch (e) {}
+  updatePreview();
+});
+
+const drop = $('#drop');
+drop.addEventListener('click', () => $('#file').click());
+drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('drag'); });
+drop.addEventListener('dragleave', () => drop.classList.remove('drag'));
+drop.addEventListener('drop', (e) => {
+  e.preventDefault();
+  drop.classList.remove('drag');
+  const f = e.dataTransfer.files[0];
+  if (f) loadFile(f);
+});
+$('#file').addEventListener('change', (e) => {
+  const f = e.target.files[0];
+  if (f) loadFile(f);
+});
+
+function loadFile(file) {
+  const url = URL.createObjectURL(file);
+  const img = new Image();
+  img.onload = () => {
+    const MAX = 900;
+    const r = Math.min(1, MAX / Math.max(img.width, img.height));
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(img.width * r));
+    c.height = Math.max(1, Math.round(img.height * r));
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    state.img = img;
+    state.work = c;
+    if (state.srcUrl) URL.revokeObjectURL(state.srcUrl);
+    state.srcUrl = url;
+    $('#src-preview').src = url;
+    $('#src-box').hidden = state.mode !== 'image';
+    drop.innerHTML = `已选择：${file.name}<br><small>点击可重新选择</small>`;
+    updatePreview();
+  };
+  img.onerror = () => {
+    URL.revokeObjectURL(url);
+    drop.textContent = '图片读取失败，请换一张';
+  };
+  img.src = url;
+}
+
+renderFields();
+syncGrayLock();
+updatePreview();
+setSerialUI(false);
+$('#push-status').textContent = '未连接串口。点击右上角“连接串口”开始。';
+setInterval(() => {
+  if (connected && !document.hidden) refreshStatus();
+}, 10000);
+</script>
+</body>
+</html>

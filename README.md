@@ -2,18 +2,22 @@
 
 汉朔 2.13 英寸墨水屏项目，按硬件平台分为 STM32G4 与 ESP32 两个版本目录。
 
-## STM32G4 网页串口控制台
+## STM32G4 串口控制台
 
-`Tools/stm32_serial_console.html` 是单文件 Web Serial 页面，用桌面版 Chrome/Edge
-直接打开（双击文件即可）后点击“连接串口”，选择 STM32 的 USB CDC 设备
-（VID 0483），即可像串口终端一样收发命令：`status`、`help`、`demo`、
-`text`、`rect`、`img/data/end`、`clock` 等。
+`Tools/stm32_console.html` 提供与 ESP32 网页控制台相同的交互（选图 / 文字模板、
+排版、图片处理、灰度预览、一键推送），只是传输从 HTTP 换成 Web Serial 直连
+STM32 的 USB CDC 虚拟串口，不需要 ESP32。
 
-- 不需要 ESP32：浏览器直接打开 USB 串口，因此页面必须在插着 USB 线的电脑上使用
-- 串口是独占的，使用前关闭 VS Code 监视器、串口助手等占用 COM 口的程序
-- Firefox、Safari 和手机浏览器不支持 Web Serial
-- 行结尾默认 CR（固件同时接受 CR/LF），可切换；USB CDC 下波特率不生效
-- 页面会记住行结尾和波特率设置（localStorage）
+- 用桌面版 Chrome/Edge 打开本页（双击文件），点击“连接串口”，选择 STM32 的
+  USB CDC 设备（VID 0483）
+- 推流协议：浏览器渲染 250×122 1bpp 位图，依次发送
+  `img 0 0 250 122 0 1 1` → 每行 64 字节的 `data <hex>` → `end`，
+  由 STM32 写入 framebuffer 并整屏刷新（约 6 秒）
+- 显示控制：整屏刷新（flush）、局刷（pflush，需先“建立基准” pbase）、清屏（clear w）、
+  演示图案（demo）、回到时钟（clock），设备页可停止时钟
+- 字体下拉框会读取本机字体（安全上下文下），文字同样在浏览器端转成位图后推送
+- Web Serial 仅支持桌面版 Chrome/Edge；连接前关闭 VS Code 监视器等占用 COM 口的程序
+- 页面必须在插着 USB 线的电脑上使用，Firefox、Safari、手机浏览器不支持
 
 ## 目录结构
 
