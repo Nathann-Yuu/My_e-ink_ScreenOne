@@ -98,6 +98,7 @@ static esp_err_t push_post(httpd_req_t *req)
     ESP_LOGI(TAG, "pushed %u bytes in %lld ms", (unsigned)PUSH_BYTES,
              (long long)((esp_timer_get_time() - start_us) / 1000));
     httpd_resp_set_type(req, "application/json");
+    httpd_resp_set_hdr(req, "Connection", "close");
     return httpd_resp_sendstr(req, "{\"ok\":true}");
 }
 
@@ -144,6 +145,7 @@ static esp_err_t control_post(httpd_req_t *req)
     }
 
     httpd_resp_set_type(req, "application/json");
+    httpd_resp_set_hdr(req, "Connection", "close");
     return httpd_resp_sendstr(req, "{\"ok\":true}");
 }
 
@@ -177,6 +179,7 @@ static esp_err_t api_status_get(httpd_req_t *req)
 
     httpd_resp_set_type(req, "application/json");
     httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    httpd_resp_set_hdr(req, "Connection", "close");
     return httpd_resp_sendstr(req, json);
 }
 

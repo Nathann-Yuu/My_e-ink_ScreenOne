@@ -52,6 +52,8 @@ int16_t epd_gfx_utf8_width(const char *text, uint8_t scale);
  * flush_base=建立局刷基准（双 bank + 整屏刷新）。 */
 void epd_gfx_flush(void);
 void epd_gfx_flush_partial(void);
+/* 逻辑坐标窗口局刷：只重写窗口内 RAM（HS 档）；局刷波形仍扫全屏。 */
+void epd_gfx_flush_partial_window(int16_t x, int16_t y, int16_t w, int16_t h);
 void epd_gfx_flush_base(void);
 
 /* 事务锁：时钟与 HTTP 推送分属不同任务，用 lock/unlock 包住一次

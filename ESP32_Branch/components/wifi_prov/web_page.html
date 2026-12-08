@@ -75,10 +75,6 @@ input[type=range]{width:100%;accent-color:var(--accent);margin:2px 0}
 @media(max-height:820px){#src-preview{height:96px}}
 .switch-row{display:flex;align-items:center;gap:7px;margin-top:6px;font-size:13px;cursor:pointer}
 .switch-row input{accent-color:var(--accent)}
-.text-adjust{margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
-.text-adjust .tools-grid{gap:0 26px}
-.text-adjust .text-grid{grid-template-columns:repeat(4,1fr);gap:0 12px}
-.text-reset{border:0;background:none;color:var(--accent);font:12px inherit;cursor:pointer;padding:0}
 .seg button:disabled{opacity:.4;cursor:default}
 input[type=range]:disabled{opacity:.45}
 #pane-text{margin-top:10px}
@@ -142,30 +138,6 @@ input[type=range]:disabled{opacity:.45}
           <input type="text" id="font-custom" placeholder="输入已安装字体名称，如 霞鹜文楷" hidden>
           <p class="hint" id="font-hint" style="margin-top:4px"></p>
           <div id="tpl-fields"></div>
-          <div class="text-adjust">
-            <div class="row" style="margin:0 0 4px">
-              <span class="cap" style="margin:0">文字调节</span>
-              <button class="text-reset" id="text-reset">重置</button>
-            </div>
-            <div class="tools-grid text-grid">
-              <div>
-                <div class="row"><span>字号</span><span class="hint" id="tscale-label" style="margin:0">100%</span></div>
-                <input type="range" id="tscale" min="60" max="180" value="100">
-              </div>
-              <div>
-                <div class="row"><span>水平</span><span class="hint" id="tdx-label" style="margin:0">0</span></div>
-                <input type="range" id="tdx" min="-40" max="40" value="0">
-              </div>
-              <div>
-                <div class="row"><span>垂直</span><span class="hint" id="tdy-label" style="margin:0">0</span></div>
-                <input type="range" id="tdy" min="-40" max="40" value="0">
-              </div>
-              <div>
-                <div class="row"><span>笔画</span><span class="hint" id="tthr-label" style="margin:0">150</span></div>
-                <input type="range" id="tthr" min="60" max="220" value="150">
-              </div>
-            </div>
-          </div>
         </div>
       </section>
 
@@ -213,8 +185,8 @@ input[type=range]:disabled{opacity:.45}
       </section>
 
       <section class="block" id="image-tools">
-        <h2>图片处理</h2>
-        <p class="hint" style="margin-top:0">彩色图片按亮度转黑白；设备为黑白屏，灰度靠抖动模拟。</p>
+        <h2>画面处理</h2>
+        <p class="hint" style="margin-top:0">图片和文字共用这里的亮度、对比度、伽马与阈值；抖动和缩放只对图片生效。</p>
         <div class="tools-grid">
           <div>
             <div class="row"><span>亮度</span><span class="hint" id="bright-label" style="margin:0">0</span></div>
@@ -235,7 +207,7 @@ input[type=range]:disabled{opacity:.45}
         </div>
         <div class="tool-actions">
           <button class="btn secondary mini" id="auto-contrast">自动对比度</button>
-          <button class="btn secondary mini" id="reset-img">重置图片处理</button>
+          <button class="btn secondary mini" id="reset-img">重置处理参数</button>
         </div>
         <div class="row" style="justify-content:flex-start">
           <label class="check"><input type="checkbox" id="invert"> 反色（黑白互换）</label>
@@ -328,10 +300,6 @@ const state = {
   flipH: false,
   flipV: false,
   gray: false,
-  textScale: 1,
-  textDx: 0,
-  textDy: 0,
-  textThr: 150,
   img: null,
   work: null,
   fitInfo: '',
@@ -610,15 +578,10 @@ function compose() {
     sctx.fillStyle = '#000';
     sctx.strokeStyle = '#000';
     const k = Math.min(src.width / 250, src.height / 122);
-    sctx.save();
-    sctx.translate(src.width / 2 + state.textDx, src.height / 2 + state.textDy);
-    sctx.scale(state.textScale, state.textScale);
-    sctx.translate(-src.width / 2, -src.height / 2);
     TEMPLATES[state.template].render(
       sctx, src.width, src.height,
       state.fields[state.template] || {}, k
     );
-    sctx.restore();
   }
 
   const out = $('#preview');
@@ -647,7 +610,7 @@ function toMono(canvas) {
   const lum = new Float32Array(W * H);
   for (let i = 0; i < W * H; i++) {
     const v = 0.299 * data[i * 4] + 0.587 * data[i * 4 + 1] + 0.114 * data[i * 4 + 2];
-    lum[i] = state.mode === 'image' ? adjustLum(v) : v;
+    lum[i] = adjustLum(v);
   }
   const bits = new Uint8Array(STRIDE * H);
   const put = (idx, black) => {
@@ -656,7 +619,7 @@ function toMono(canvas) {
     const x = idx % W;
     bits[y * STRIDE + (x >> 3)] |= 0x80 >> (x & 7);
   };
-  const thr = state.mode === 'image' ? state.threshold : state.textThr;
+  const thr = state.threshold;
   const mode = state.mode === 'image' ? state.dither : 'none';
 
   if (mode === 'none') {
@@ -793,9 +756,16 @@ function fmtUptime(sec) {
   return h ? `${h} 小时 ${m} 分` : `${m} 分 ${sec % 60} 秒`;
 }
 
+let statusBusy = false;
 async function refreshStatus() {
+  if (statusBusy) return;
+  statusBusy = true;
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 4000);
   try {
-    const j = await (await fetch('/api/status')).json();
+    const r = await fetch('/api/status', { cache: 'no-store', signal: ctrl.signal });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const j = await r.json();
     const badge = $('#badge');
     if (j.manual) { badge.textContent = '手动画面'; badge.className = 'badge manual'; }
     else if (j.clock) { badge.textContent = '时钟运行'; badge.className = 'badge on'; }
@@ -810,8 +780,12 @@ async function refreshStatus() {
     $('#d-uptime').textContent = fmtUptime(j.uptime);
     $('#badge').title = `局刷 ${j.ticks} 次`;
   } catch (e) {
-    $('#badge').textContent = '设备离线';
-    $('#badge').className = 'badge';
+    const badge = $('#badge');
+    badge.textContent = e.name === 'AbortError' ? '设备忙…' : '设备离线';
+    badge.className = 'badge';
+  } finally {
+    clearTimeout(timer);
+    statusBusy = false;
   }
 }
 
@@ -872,9 +846,8 @@ document.querySelectorAll('[data-mode]').forEach((b) => {
     $('#pane-text').hidden = state.mode !== 'text';
     $('#fit-row').hidden = state.mode !== 'image';
     $('#dither-row').hidden = state.mode !== 'image';
-    $('#flips-row').hidden = state.mode !== 'image';
-    $('#image-tools').hidden = state.mode !== 'image';
     $('#src-box').hidden = state.mode !== 'image' || !state.img;
+    syncControls();
     updatePreview();
   });
 });
@@ -939,15 +912,17 @@ $('#fliph').addEventListener('change', (e) => { state.flipH = e.target.checked; 
 $('#flipv').addEventListener('change', (e) => { state.flipV = e.target.checked; updatePreview(); });
 $('#gray').addEventListener('change', (e) => {
   state.gray = e.target.checked;
-  syncGrayLock();
+  syncControls();
   updatePreview();
 });
 
-function syncGrayLock() {
-  const on = state.gray;
-  document.querySelectorAll('#dither button').forEach((b) => { b.disabled = on; });
-  $('#thr').disabled = on;
-  $('#thr-hint').textContent = on ? '灰度预览时不参与计算' : '';
+function syncControls() {
+  const img = state.mode === 'image';
+  const gray = img && state.gray;
+  document.querySelectorAll('#dither button').forEach((b) => { b.disabled = gray; });
+  $('#thr').disabled = gray;
+  $('#thr-hint').textContent = gray ? '灰度预览时不参与计算' : '';
+  $('#gray').closest('.switch-row').hidden = !img;
 }
 
 $('#reset-img').addEventListener('click', () => {
@@ -1150,38 +1125,8 @@ function loadFile(file) {
   img.src = url;
 }
 
-$('#tthr').addEventListener('input', (e) => {
-  state.textThr = +e.target.value;
-  $('#tthr-label').textContent = state.textThr;
-  updatePreview();
-});
-
-$('#tscale').addEventListener('input', (e) => {
-  state.textScale = +e.target.value / 100;
-  $('#tscale-label').textContent = e.target.value + '%';
-  updatePreview();
-});
-$('#tdx').addEventListener('input', (e) => {
-  state.textDx = +e.target.value;
-  $('#tdx-label').textContent = state.textDx;
-  updatePreview();
-});
-$('#tdy').addEventListener('input', (e) => {
-  state.textDy = +e.target.value;
-  $('#tdy-label').textContent = state.textDy;
-  updatePreview();
-});
-$('#text-reset').addEventListener('click', () => {
-  state.textScale = 1; state.textDx = 0; state.textDy = 0; state.textThr = 150;
-  $('#tscale').value = 100; $('#tscale-label').textContent = '100%';
-  $('#tdx').value = 0; $('#tdx-label').textContent = '0';
-  $('#tdy').value = 0; $('#tdy-label').textContent = '0';
-  $('#tthr').value = 150; $('#tthr-label').textContent = '150';
-  updatePreview();
-});
-
 renderFields();
-syncGrayLock();
+syncControls();
 updatePreview();
 refreshStatus();
 setInterval(refreshStatus, 5000);

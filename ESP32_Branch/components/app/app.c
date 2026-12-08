@@ -113,9 +113,9 @@ static void app_draw_status(wifi_prov_state_t state)
                    EPD_COLOR_BLACK, EPD_GFX_TRANSPARENT, 1);
     epd_gfx_string(8, 78, "Serial commands:",
                    EPD_COLOR_BLACK, EPD_GFX_TRANSPARENT, 1);
-    epd_gfx_string(8, 90, "wifi_scan",
+    epd_gfx_string(8, 90, "wifi / scan / status",
                    EPD_COLOR_BLACK, EPD_GFX_TRANSPARENT, 1);
-    epd_gfx_string(8, 102, "wifi_connect SSID PASS",
+    epd_gfx_string(8, 102, "type 'help' for details",
                    EPD_COLOR_BLACK, EPD_GFX_TRANSPARENT, 1);
 }
 
@@ -129,6 +129,31 @@ static void app_start_sntp(void)
     esp_sntp_setservername(1, "cn.pool.ntp.org");
     esp_sntp_init();
     ESP_LOGI(TAG, "SNTP started");
+}
+
+/* 串口 clock 命令的入口：stop=1 停止，0 回到时钟页。 */
+static int app_clock_command(int stop)
+{
+    if (stop) {
+        clock_stop();
+        app_enter_manual();
+        return 0;
+    }
+    /* 手动模式下先恢复显示；即使还没对时也这样做，让主循环去启动 SNTP，
+     * 否则“clock stop”之后再输入 clock 会因时间无效而永远起不来。 */
+    if (app_manual_mode()) {
+        app_resume_display();
+        return 0;
+    }
+    if (time(NULL) <= (time_t)TIME_VALID_THRESHOLD) {
+        return -1;
+    }
+    if (clock_running()) {
+        clock_refresh();
+    } else {
+        clock_start();
+    }
+    return 0;
 }
 
 void app_run(void)
@@ -153,6 +178,7 @@ void app_run(void)
         ESP_LOGE(TAG, "Wi-Fi provisioning init failed: %s",
                  esp_err_to_name(err));
     }
+    wifi_prov_set_clock_control(app_clock_command);
 
     err = app_http_start();
     if (err != ESP_OK) {

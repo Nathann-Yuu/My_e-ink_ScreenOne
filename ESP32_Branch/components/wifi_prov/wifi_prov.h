@@ -5,7 +5,7 @@
  * 设备启动后常驻 APSTA：
  * - AP 热点名 ScreenOne-XXXX（MAC 后两字节），密码 screenone；
  * - 浏览器打开 http://192.168.4.1 扫描并选择网络、输入密码；
- * - 或串口执行 wifi_scan / wifi_connect <ssid> <password> / wifi_status。
+ * - 或串口执行 help / status / wifi / scan / connect / boot / log / clock；
  * 连接成功后凭据写入 NVS，下次上电自动重连。
  */
 #ifndef WIFI_PROV_H
@@ -46,5 +46,9 @@ httpd_handle_t wifi_prov_httpd(void);
 /* 配网热点信息（用于状态页显示）。 */
 const char *wifi_prov_ap_ssid(void);
 const char *wifi_prov_ap_password(void);
+
+/* 由 app 层注入：串口 clock 命令控制时钟页（stop=1 停止）。
+ * 返回 0 成功，负数表示当前无法切换（例如尚未对时）。 */
+void wifi_prov_set_clock_control(int (*fn)(int stop));
 
 #endif /* WIFI_PROV_H */

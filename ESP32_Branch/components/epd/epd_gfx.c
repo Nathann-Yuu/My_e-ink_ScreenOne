@@ -535,6 +535,40 @@ void epd_gfx_flush_partial(void)
 }
 
 /**
+ * @brief 逻辑坐标窗口局刷。
+ *
+ * 把逻辑矩形换算到面板原生坐标后交给 epd_display_partial_window()；
+ * 非 HS 档由面板驱动退回整屏局刷。
+ */
+void epd_gfx_flush_partial_window(int16_t x, int16_t y, int16_t w, int16_t h)
+{
+    int16_t nx0;
+    int16_t ny0;
+    int16_t nx1;
+    int16_t ny1;
+
+    if (w <= 0 || h <= 0) {
+        return;
+    }
+    epd_gfx_to_native(x, y, &nx0, &ny0);
+    epd_gfx_to_native((int16_t)(x + w - 1), (int16_t)(y + h - 1), &nx1, &ny1);
+    if (nx0 > nx1) {
+        int16_t t = nx0;
+        nx0 = nx1;
+        nx1 = t;
+    }
+    if (ny0 > ny1) {
+        int16_t t = ny0;
+        ny0 = ny1;
+        ny1 = t;
+    }
+    epd_display_partial_window(s_framebuffer, (uint16_t)nx0, (uint16_t)ny0,
+                               (uint16_t)(nx1 - nx0 + 1),
+                               (uint16_t)(ny1 - ny0 + 1));
+    s_dirty = 0U;
+}
+
+/**
  * @brief 写两遍 RAM bank 并整屏刷新，建立局部刷新基准。
  */
 void epd_gfx_flush_base(void)

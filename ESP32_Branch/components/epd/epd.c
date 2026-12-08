@@ -572,6 +572,39 @@ static void epd_hs_write_ram(const uint8_t *image)
     epd_hs_write_bank(0x24U, image);
 }
 
+/**
+ * @brief HS：只重写一个原生坐标窗口的 RAM，缩短 SPI 写入；局刷波形仍扫全屏。
+ *
+ * 窗口按 8 像素对齐到字节；调用前窗口外的 0x24 内容保持不变。
+ */
+static void epd_hs_write_bank_window(uint8_t bank_cmd, const uint8_t *image,
+                                     uint16_t xs, uint16_t xe,
+                                     uint16_t ys, uint16_t ye)
+{
+    uint8_t xb0 = (uint8_t)(xs / 8U);
+    uint8_t xb1 = (uint8_t)(xe / 8U);
+
+    epd_write_cmd(0x44);
+    epd_write_byte(xb0);
+    epd_write_byte(xb1);
+    epd_write_cmd(0x45);
+    epd_write_byte((uint8_t)(ys & 0xFFU));
+    epd_write_byte((uint8_t)(ys >> 8));
+    epd_write_byte((uint8_t)(ye & 0xFFU));
+    epd_write_byte((uint8_t)(ye >> 8));
+
+    for (uint16_t y = ys; y <= ye; y++) {
+        epd_write_cmd(0x4E);
+        epd_write_byte(xb0);
+        epd_write_cmd(0x4F);
+        epd_write_byte((uint8_t)(y & 0xFFU));
+        epd_write_byte((uint8_t)(y >> 8));
+        epd_write_cmd(bank_cmd);
+        epd_write_image(&image[(uint32_t)y * EPD_BUFFER_WIDTH + xb0],
+                        (uint32_t)(xb1 - xb0 + 1U));
+    }
+}
+
 /* Set after a partial update.  The controller stays in partial mode and
  * ignores 0x22=0xC7 until it is reset and re-initialised, so a full refresh
  * must leave partial mode first. */
@@ -1009,6 +1042,28 @@ void epd_display_partial(const uint8_t *image)
     epd_write_cmd(0x24);
     epd_write_image(image, EPD_BUFFER_SIZE);
     epd_set_update_sequence(s_panel == EPD_PANEL_V4 ? 0xFFU : 0x0FU);
+}
+
+void epd_display_partial_window(const uint8_t *image, uint16_t x, uint16_t y,
+                                uint16_t w, uint16_t h)
+{
+    if (w == 0U || h == 0U || x >= EPD_PANEL_WIDTH || y >= EPD_PANEL_HEIGHT) {
+        return;
+    }
+    if ((uint32_t)x + w > EPD_PANEL_WIDTH) {
+        w = (uint16_t)(EPD_PANEL_WIDTH - x);
+    }
+    if ((uint32_t)y + h > EPD_PANEL_HEIGHT) {
+        h = (uint16_t)(EPD_PANEL_HEIGHT - y);
+    }
+    if (s_panel != EPD_PANEL_HS) {
+        epd_display_partial(image);
+        return;
+    }
+
+    epd_hs_write_bank_window(0x24U, image, x, (uint16_t)(x + w - 1U),
+                             y, (uint16_t)(y + h - 1U));
+    epd_hs_partial_refresh();
 }
 
 /**

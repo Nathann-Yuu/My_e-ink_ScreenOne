@@ -15,6 +15,8 @@ void clock_refresh(void);
 /* 每秒最多推进一次；到全刷间隔时改用 baseline。 */
 void clock_poll(void);
 bool clock_running(void);
+/* 停止时钟推进；屏幕保持最后一幅画面。 */
+void clock_stop(void);
 
 /* 已完成的秒刷新次数（诊断）。 */
 uint32_t clock_ticks(void);

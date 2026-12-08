@@ -5,7 +5,7 @@
  * 刷新策略：
  * - clock_start() 画整页并做 baseline（双 bank + 全刷，约 6.2 s）；
  * - 显示到秒，每秒局部刷新一次（局部 LUT + 0xC7，约 0.5 s）；
- * - 内容每分钟横向偏移 -1/0/+1 像素分散磨损；
+ * - 内容固定不偏移，避免日期/时间周期性左右跳动；
  * - 每 10 分钟做一次全刷清除残影。
  */
 #include "clock.h"
@@ -18,7 +18,6 @@
 #include "epd_gfx.h"
 #include "lunar.h"
 
-#define CLOCK_SHIFT_PERIOD 3U
 #define CLOCK_FULL_REFRESH_SEC (10U * 60U)
 #define TIME_VALID_THRESHOLD 1700000000LL /* 2023-11，SNTP 未对时前不启动 */
 
@@ -35,7 +34,6 @@ static void clock_draw(const struct tm *tm)
 {
     int16_t w = (int16_t)epd_gfx_width();
     int16_t h = (int16_t)epd_gfx_height();
-    int16_t shift = (int16_t)((tm->tm_min % CLOCK_SHIFT_PERIOD) - 1);
     char text[16];
     char date[48];
     char lunar[32];
@@ -46,14 +44,14 @@ static void clock_draw(const struct tm *tm)
     snprintf(text, sizeof(text), "%02d:%02d:%02d",
              tm->tm_hour, tm->tm_min, tm->tm_sec);
     int16_t text_w = (int16_t)strlen(text) * 6 * 5;
-    epd_gfx_string((int16_t)((w - text_w) / 2 + shift), 17, text,
+    epd_gfx_string((int16_t)((w - text_w) / 2), 17, text,
                    EPD_COLOR_BLACK, EPD_GFX_TRANSPARENT, 5);
 
     snprintf(date, sizeof(date), "%04d年%02d月%02d日 星期%s",
              tm->tm_year + 1900, tm->tm_mon + 1, tm->tm_mday,
              s_weekdays[tm->tm_wday % 7]);
     int16_t date_w = epd_gfx_utf8_width(date, 1);
-    epd_gfx_utf8_string((int16_t)((w - date_w) / 2 + shift), 63, date,
+    epd_gfx_utf8_string((int16_t)((w - date_w) / 2), 63, date,
                         EPD_COLOR_BLACK, EPD_GFX_TRANSPARENT, 1);
 
     lunar_date_t ld;
@@ -65,7 +63,7 @@ static void clock_draw(const struct tm *tm)
         snprintf(lunar, sizeof(lunar), "农历--");
     }
     int16_t lunar_w = epd_gfx_utf8_width(lunar, 1);
-    epd_gfx_utf8_string((int16_t)((w - lunar_w) / 2 + shift), 88, lunar,
+    epd_gfx_utf8_string((int16_t)((w - lunar_w) / 2), 88, lunar,
                         EPD_COLOR_BLACK, EPD_GFX_TRANSPARENT, 1);
 }
 
@@ -139,8 +137,12 @@ void clock_poll(void)
     if (now - s_last_full >= (time_t)CLOCK_FULL_REFRESH_SEC) {
         s_last_full = now;
         epd_gfx_flush_base();
-    } else {
+    } else if (tm.tm_sec == 0) {
+        /* 每分钟整屏局刷一次，刷新日期/农历区域并清掉局部残影。 */
         epd_gfx_flush_partial();
+    } else {
+        /* 只重写时间文字窗口的 RAM；局刷波形仍扫全屏，静止黑框边缘会有轻微抖动。 */
+        epd_gfx_flush_partial_window(2, 12, 246, 52);
     }
     epd_gfx_unlock();
     s_ticks++;
@@ -149,6 +151,11 @@ void clock_poll(void)
 bool clock_running(void)
 {
     return s_running;
+}
+
+void clock_stop(void)
+{
+    s_running = false;
 }
 
 uint32_t clock_ticks(void)

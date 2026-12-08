@@ -25,12 +25,17 @@
 #include "esp_log.h"
 #include "esp_mac.h"
 #include "esp_netif.h"
+#include "esp_system.h"
+#include "esp_timer.h"
 #include "esp_wifi.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "linenoise/linenoise.h"
 #include "nvs.h"
 #include "nvs_flash.h"
+
+#include "epd.h"
+#include "epd_gfx.h"
 
 #define AP_PASSWORD "screenone"
 #define NVS_NAMESPACE "wifi_cfg"
@@ -49,8 +54,10 @@ static char s_sta_ssid[33];
 static char s_sta_pass[65];
 static char s_ap_ssid[33];
 static httpd_handle_t s_httpd;
+static volatile bool s_scanning;
+static int (*s_clock_control)(int stop);
 
-/* 交互式配网：wifi_scan 后依次提示编号与密码。 */
+/* 交互式配网：wifi 命令扫描后依次提示编号与密码。 */
 enum console_mode {
     CONSOLE_NORMAL = 0,
     CONSOLE_PICK,
@@ -58,7 +65,6 @@ enum console_mode {
 };
 
 static enum console_mode s_console_mode;
-static bool s_scan_request;
 static wifi_ap_record_t *s_scan_list;
 static uint16_t s_scan_count;
 static char s_pick_ssid[33];
@@ -180,7 +186,9 @@ esp_err_t wifi_prov_scan(wifi_ap_record_t **records, uint16_t *count)
     }
 
     wifi_scan_config_t scan = {0};
+    s_scanning = true;
     esp_err_t err = esp_wifi_scan_start(&scan, true);
+    s_scanning = false;
 
     if (err != ESP_OK) {
         return err;
@@ -207,6 +215,31 @@ esp_err_t wifi_prov_scan(wifi_ap_record_t **records, uint16_t *count)
         free(list);
         return err;
     }
+
+    /* 同一 SSID 往往有多个 BSSID（mesh、多个路由节点），电脑/手机会合并
+     * 成一条；这里保留信号最强的那个，避免网页下拉框出现重复项。 */
+    uint16_t unique = 0;
+    for (uint16_t i = 0; i < number; i++) {
+        bool merged = false;
+
+        for (uint16_t j = 0; j < unique; j++) {
+            if (strcmp((const char *)list[i].ssid,
+                       (const char *)list[j].ssid) == 0) {
+                if (list[i].rssi > list[j].rssi) {
+                    list[j] = list[i];
+                }
+                merged = true;
+                break;
+            }
+        }
+        if (!merged) {
+            if (unique != i) {
+                list[unique] = list[i];
+            }
+            unique++;
+        }
+    }
+    number = unique;
 
     *records = list;
     *count = number;
@@ -278,6 +311,9 @@ static esp_err_t root_get(httpd_req_t *req)
 
     httpd_resp_set_type(req, "text/html");
     httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    /* keep-alive 未启用：必须明确告诉浏览器不要复用连接，否则下一次
+     * 请求可能发到刚关闭的 socket 上，表现为页面卡在“连接中”。 */
+    httpd_resp_set_hdr(req, "Connection", "close");
     return httpd_resp_send(req, (const char *)web_page_html_start, len);
 }
 
@@ -328,6 +364,7 @@ static esp_err_t scan_get(httpd_req_t *req)
     free(records);
 
     httpd_resp_set_type(req, "application/json");
+    httpd_resp_set_hdr(req, "Connection", "close");
     esp_err_t ret = httpd_resp_send(req, buf, pos);
     free(buf);
     return ret;
@@ -374,6 +411,7 @@ static esp_err_t connect_post(httpd_req_t *req)
     snprintf(msg, sizeof(msg),
              "Connecting to \"%s\". This page keeps polling /status.", ssid);
     httpd_resp_set_type(req, "text/plain");
+    httpd_resp_set_hdr(req, "Connection", "close");
     return httpd_resp_send(req, msg, HTTPD_RESP_USE_STRLEN);
 }
 
@@ -392,6 +430,7 @@ static esp_err_t status_get(httpd_req_t *req)
     snprintf(msg, sizeof(msg), "state=%s ip=%s time=%s",
              wifi_prov_state_str(s_state), s_ip, timebuf);
     httpd_resp_set_type(req, "text/plain");
+    httpd_resp_set_hdr(req, "Connection", "close");
     return httpd_resp_send(req, msg, HTTPD_RESP_USE_STRLEN);
 }
 
@@ -399,6 +438,7 @@ static esp_err_t start_httpd(void)
 {
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
     config.max_uri_handlers = 12;
+    config.lru_purge_enable = true;
 
     esp_err_t err = httpd_start(&s_httpd, &config);
     if (err != ESP_OK) {
@@ -425,44 +465,330 @@ static esp_err_t start_httpd(void)
     return ESP_OK;
 }
 
-static int cmd_wifi_scan(int argc, char **argv)
-{
-    (void)argc;
-    (void)argv;
+/* ---------- 串口命令 ---------- */
 
-    s_scan_request = true;
-    return 0;
+typedef struct {
+    const char *name;
+    const char *args;
+    const char *summary;
+    const char *detail;
+    int (*func)(int argc, char **argv);
+} console_cmd_t;
+
+static int cmd_help(int argc, char **argv);
+static int cmd_status(int argc, char **argv);
+static int cmd_wifi(int argc, char **argv);
+static void console_scan_and_select(void);
+static int cmd_scan(int argc, char **argv);
+static int cmd_connect(int argc, char **argv);
+static int cmd_boot(int argc, char **argv);
+static int cmd_log(int argc, char **argv);
+static int cmd_clock(int argc, char **argv);
+static int cmd_reboot(int argc, char **argv);
+
+static const console_cmd_t s_cmds[] = {
+    { "help", "[command]", "show this help, or details for one command", NULL, cmd_help },
+    { "status", "", "device, Wi-Fi and panel summary", "One screenful: reset cause, uptime, heap, IP, RSSI, time.", cmd_status },
+    { "wifi", "", "guided setup: scan, pick an AP, enter password", "The password is masked; credentials are saved to NVS.", cmd_wifi },
+    { "scan", "", "list nearby APs without changing the saved config", "Only prints the table; it does not touch NVS.", cmd_scan },
+    { "connect", "<ssid> <pass|open>", "connect directly and save to NVS", "Use 'wifi' for SSIDs with spaces or a masked password prompt.", cmd_connect },
+    { "boot", "", "why the device last restarted", "Prints the reset reason and a short advice line.", cmd_boot },
+    { "log", "[off|error|warn|info|debug]", "view or set the runtime log level", "Debug output also needs CONFIG_LOG_MAXIMUM_LEVEL_DEBUG.", cmd_log },
+    { "clock", "[stop]", "show the clock page, or stop it", "Stopping enters manual mode; 'clock' resumes the clock page.", cmd_clock },
+    { "reboot", "", "restart the MCU", NULL, cmd_reboot },
+    { "?", "", "alias for help", NULL, cmd_help },
+};
+
+static const char *log_level_name(esp_log_level_t level)
+{
+    switch (level) {
+    case ESP_LOG_NONE:
+        return "off";
+    case ESP_LOG_ERROR:
+        return "error";
+    case ESP_LOG_WARN:
+        return "warn";
+    case ESP_LOG_INFO:
+        return "info";
+    case ESP_LOG_DEBUG:
+        return "debug";
+    case ESP_LOG_VERBOSE:
+        return "verbose";
+    default:
+        return "unknown";
+    }
 }
 
-static int cmd_wifi_connect(int argc, char **argv)
+static const char *reset_reason_str(esp_reset_reason_t reason)
 {
-    if (argc != 3) {
-        printf("usage: wifi_connect <ssid> <password>\n");
+    switch (reason) {
+    case ESP_RST_POWERON:
+        return "power-on";
+    case ESP_RST_EXT:
+        return "external pin";
+    case ESP_RST_SW:
+        return "software";
+    case ESP_RST_PANIC:
+        return "panic";
+    case ESP_RST_INT_WDT:
+        return "interrupt watchdog";
+    case ESP_RST_TASK_WDT:
+        return "task watchdog";
+    case ESP_RST_WDT:
+        return "other watchdog";
+    case ESP_RST_DEEPSLEEP:
+        return "deep-sleep wake";
+    case ESP_RST_BROWNOUT:
+        return "brownout";
+    case ESP_RST_SDIO:
+        return "SDIO";
+    case ESP_RST_USB:
+        return "USB";
+    case ESP_RST_JTAG:
+        return "JTAG";
+    case ESP_RST_EFUSE:
+        return "eFuse error";
+    case ESP_RST_PWR_GLITCH:
+        return "power glitch";
+    case ESP_RST_CPU_LOCKUP:
+        return "CPU lockup";
+    default:
+        return "unknown";
+    }
+}
+
+static const char *reset_class(esp_reset_reason_t reason)
+{
+    switch (reason) {
+    case ESP_RST_BROWNOUT:
+    case ESP_RST_PWR_GLITCH:
+        return "power";
+    case ESP_RST_PANIC:
+    case ESP_RST_CPU_LOCKUP:
+    case ESP_RST_SW:
+        return "software";
+    case ESP_RST_INT_WDT:
+    case ESP_RST_TASK_WDT:
+    case ESP_RST_WDT:
+        return "watchdog";
+    default:
+        return "normal";
+    }
+}
+
+static int cmd_help(int argc, char **argv)
+{
+    if (argc >= 2) {
+        for (size_t i = 0; i < sizeof(s_cmds) / sizeof(s_cmds[0]); i++) {
+            if (strcasecmp(argv[1], s_cmds[i].name) == 0) {
+                printf("%s %s\n  %s\n", s_cmds[i].name, s_cmds[i].args,
+                       s_cmds[i].summary);
+                if (s_cmds[i].detail != NULL) {
+                    printf("  %s\n", s_cmds[i].detail);
+                }
+                return 0;
+            }
+        }
+        printf("unknown command '%s' (type 'help')\n", argv[1]);
         return 1;
     }
 
-    esp_err_t err = wifi_prov_connect(argv[1], argv[2]);
-    printf("%s\n", (err == ESP_OK) ? "connecting..."
-                                   : esp_err_to_name(err));
-    return (err == ESP_OK) ? 0 : 1;
+    printf("ScreenOne serial console - type 'help <command>' for details\n");
+    for (size_t i = 0; i < sizeof(s_cmds) / sizeof(s_cmds[0]); i++) {
+        char usage[48];
+        snprintf(usage, sizeof(usage), "%s %s", s_cmds[i].name,
+                 s_cmds[i].args);
+        printf("  %-34s %s\n", usage, s_cmds[i].summary);
+    }
+    return 0;
 }
 
-static int cmd_wifi_status(int argc, char **argv)
+static int cmd_status(int argc, char **argv)
 {
     (void)argc;
     (void)argv;
 
     char timebuf[24] = "--";
     time_t now = time(NULL);
-
     if (now > (time_t)TIME_VALID_THRESHOLD) {
         struct tm tm;
         localtime_r(&now, &tm);
         strftime(timebuf, sizeof(timebuf), "%Y-%m-%d %H:%M:%S", &tm);
     }
-    printf("state : %s\nip    : %s\ntime  : %s\n",
-           wifi_prov_state_str(s_state), s_ip, timebuf);
+
+    uint32_t up = (uint32_t)(esp_timer_get_time() / 1000000);
+    uint32_t days = up / 86400U;
+    uint32_t hours = (up % 86400U) / 3600U;
+    uint32_t mins = (up % 3600U) / 60U;
+    uint32_t secs = up % 60U;
+
+    printf("ScreenOne ESP32  reset=%s  up=%lud %02lu:%02lu:%02lu  "
+           "heap=%u KB (min %u KB)\n",
+           reset_reason_str(esp_reset_reason()), (unsigned long)days,
+           (unsigned long)hours, (unsigned long)mins, (unsigned long)secs,
+           (unsigned)(esp_get_free_heap_size() / 1024U),
+           (unsigned)(esp_get_minimum_free_heap_size() / 1024U));
+    printf("panel  %ux%u (logical %ux%u)  rot=%u\n",
+           (unsigned)epd_width(), (unsigned)epd_height(),
+           (unsigned)epd_gfx_width(), (unsigned)epd_gfx_height(),
+           (unsigned)epd_gfx_rotation());
+
+    wifi_ap_record_t ap;
+    if (wifi_prov_state() == WIFI_PROV_CONNECTED &&
+        esp_wifi_sta_get_ap_info(&ap) == ESP_OK) {
+        printf("wifi   connected  ssid=%s  ip=%s  rssi=%d dBm  ch=%u\n",
+               (const char *)ap.ssid, wifi_prov_ip(), ap.rssi,
+               (unsigned)ap.primary);
+    } else {
+        printf("wifi   %s  ip=%s\n", wifi_prov_state_str(wifi_prov_state()),
+               wifi_prov_ip());
+    }
+    printf("ap     %s  http://192.168.4.1\n", wifi_prov_ap_ssid());
+    printf("time   %s\n", timebuf);
     return 0;
+}
+
+static int cmd_boot(int argc, char **argv)
+{
+    (void)argc;
+    (void)argv;
+
+    esp_reset_reason_t reason = esp_reset_reason();
+
+    printf("last reset : %s\n", reset_reason_str(reason));
+    printf("class      : %s\n", reset_class(reason));
+    printf("min heap   : %u KB\n",
+           (unsigned)(esp_get_minimum_free_heap_size() / 1024U));
+    if (reason == ESP_RST_BROWNOUT || reason == ESP_RST_PWR_GLITCH) {
+        printf("advice     : check the 3.3V rail and USB cable under Wi-Fi TX load\n");
+    } else if (reason == ESP_RST_PANIC || reason == ESP_RST_CPU_LOCKUP) {
+        printf("advice     : run 'log debug', reset, and capture the backtrace\n");
+    }
+    return 0;
+}
+
+static int cmd_log(int argc, char **argv)
+{
+    static esp_log_level_t s_level = ESP_LOG_INFO;
+
+    if (argc < 2) {
+        printf("log level: %s\n", log_level_name(s_level));
+        return 0;
+    }
+
+    esp_log_level_t level;
+    if (strcasecmp(argv[1], "off") == 0) {
+        level = ESP_LOG_NONE;
+    } else if (strcasecmp(argv[1], "error") == 0) {
+        level = ESP_LOG_ERROR;
+    } else if (strcasecmp(argv[1], "warn") == 0) {
+        level = ESP_LOG_WARN;
+    } else if (strcasecmp(argv[1], "info") == 0) {
+        level = ESP_LOG_INFO;
+    } else if (strcasecmp(argv[1], "debug") == 0) {
+        level = ESP_LOG_DEBUG;
+    } else {
+        printf("usage: log <off|error|warn|info|debug>\n");
+        return 1;
+    }
+
+    esp_log_level_set("*", level);
+    s_level = level;
+    printf("OK: log level=%s\n", log_level_name(level));
+    return 0;
+}
+
+static int cmd_clock(int argc, char **argv)
+{
+    int stop = (argc >= 2 && strcasecmp(argv[1], "stop") == 0);
+
+    if (argc >= 2 && !stop) {
+        printf("usage: clock [stop]\n");
+        return 1;
+    }
+    if (s_clock_control == NULL) {
+        printf("ERR: display layer not ready\n");
+        return 1;
+    }
+    if (s_clock_control(stop) != 0) {
+        printf("ERR: time not synced yet (connect Wi-Fi first)\n");
+        return 1;
+    }
+    printf(stop ? "OK: clock stopped (manual mode; 'clock' resumes)\n"
+                : "OK: clock page running\n");
+    return 0;
+}
+
+static int cmd_reboot(int argc, char **argv)
+{
+    (void)argc;
+    (void)argv;
+    printf("rebooting...\n");
+    fflush(stdout);
+    vTaskDelay(pdMS_TO_TICKS(50));
+    esp_restart();
+    return 0;
+}
+
+static void print_scan_table(wifi_ap_record_t *records, uint16_t count)
+{
+    printf(" #  RSSI  AUTH  SSID\n");
+    for (uint16_t i = 0; i < count; i++) {
+        printf("%2u %5d %5d  %s\n", i, records[i].rssi,
+               records[i].authmode, (const char *)records[i].ssid);
+    }
+}
+
+static int cmd_scan(int argc, char **argv)
+{
+    (void)argc;
+    (void)argv;
+
+    wifi_ap_record_t *records = NULL;
+    uint16_t count = 0;
+
+    printf("scanning ... (about 3 s)\n");
+    esp_err_t err = wifi_prov_scan(&records, &count);
+    if (err != ESP_OK) {
+        printf("ERR: scan failed: %s\n", esp_err_to_name(err));
+        return 1;
+    }
+    if (count == 0) {
+        printf("no networks found\n");
+        free(records);
+        return 0;
+    }
+    print_scan_table(records, count);
+    free(records);
+    return 0;
+}
+
+static int cmd_connect(int argc, char **argv)
+{
+    if (argc < 3) {
+        printf("usage: connect <ssid> <pass|open>\n");
+        return 1;
+    }
+
+    char pass[65] = {0};
+    size_t used = 0;
+    for (int i = 2; i < argc && used < sizeof(pass) - 1U; i++) {
+        size_t len = strlen(argv[i]);
+        if (i > 2) {
+            pass[used++] = ' ';
+        }
+        if (len > sizeof(pass) - 1U - used) {
+            len = sizeof(pass) - 1U - used;
+        }
+        memcpy(pass + used, argv[i], len);
+        used += len;
+    }
+    pass[used] = '\0';
+
+    const char *password = (strcasecmp(pass, "open") == 0) ? "" : pass;
+    esp_err_t err = wifi_prov_connect(argv[1], password);
+    printf("%s\n", err == ESP_OK ? "connecting..." : esp_err_to_name(err));
+    return (err == ESP_OK) ? 0 : 1;
 }
 
 static void console_scan_and_select(void)
@@ -471,10 +797,10 @@ static void console_scan_and_select(void)
     s_scan_list = NULL;
     s_scan_count = 0;
 
-    printf("Scanning...\n");
+    printf("scanning ... (about 3 s)\n");
     esp_err_t err = wifi_prov_scan(&s_scan_list, &s_scan_count);
     if (err != ESP_OK) {
-        printf("scan failed: %s\n", esp_err_to_name(err));
+        printf("ERR: scan failed: %s\n", esp_err_to_name(err));
         return;
     }
     if (s_scan_count == 0) {
@@ -482,14 +808,63 @@ static void console_scan_and_select(void)
         return;
     }
 
-    printf(" #  RSSI  AUTH  SSID\n");
-    for (uint16_t i = 0; i < s_scan_count; i++) {
-        printf("%2u %5d %5d  %s\n", i, s_scan_list[i].rssi,
-               s_scan_list[i].authmode,
-               (const char *)s_scan_list[i].ssid);
-    }
-    printf("Enter network number (q to cancel):\n");
+    print_scan_table(s_scan_list, s_scan_count);
     s_console_mode = CONSOLE_PICK;
+}
+
+static int cmd_wifi(int argc, char **argv)
+{
+    (void)argc;
+    (void)argv;
+    console_scan_and_select();
+    return 0;
+}
+
+/* 遮蔽读密码：直接读 UART 字节（linenoise 不提供掩码输入）。 */
+static int read_password(char *buf, size_t cap)
+{
+    size_t n = 0;
+
+    printf("password: ");
+    fflush(stdout);
+    uart_flush_input(CONFIG_ESP_CONSOLE_UART_NUM);
+
+    for (;;) {
+        uint8_t c;
+        if (uart_read_bytes(CONFIG_ESP_CONSOLE_UART_NUM, &c, 1,
+                            portMAX_DELAY) != 1) {
+            continue;
+        }
+        if (c == 0x03) { /* Ctrl-C */
+            printf("\n");
+            buf[0] = '\0';
+            return -1;
+        }
+        if (c == '\r' || c == '\n') {
+            printf("\n");
+            buf[n] = '\0';
+            return (int)n;
+        }
+        if (c == 0x7f || c == 0x08) {
+            if (n > 0) {
+                n--;
+                printf("\b \b");
+                fflush(stdout);
+            }
+            continue;
+        }
+        if (c == 0x1b) { /* 吞掉方向键等转义序列 */
+            uint8_t seq[2];
+            uart_read_bytes(CONFIG_ESP_CONSOLE_UART_NUM, seq, sizeof(seq),
+                            pdMS_TO_TICKS(10));
+            continue;
+        }
+        if (c >= 0x20 && c <= 0x7e && n + 1U < cap) {
+            buf[n++] = (char)c;
+            printf("*");
+            fflush(stdout);
+        }
+    }
 }
 
 static void console_task(void *arg)
@@ -541,42 +916,57 @@ static void console_task(void *arg)
         linenoiseSetDumbMode(1);
     }
 
-    esp_console_register_help_command();
+    esp_console_deregister_help_command();
+    for (size_t i = 0; i < sizeof(s_cmds) / sizeof(s_cmds[0]); i++) {
+        esp_console_cmd_t cmd = {
+            .command = s_cmds[i].name,
+            .help = s_cmds[i].summary,
+            .func = s_cmds[i].func,
+        };
+        esp_err_t err = esp_console_cmd_register(&cmd);
+        if (err != ESP_OK) {
+            ESP_LOGW(TAG, "register %s: %s", s_cmds[i].name,
+                     esp_err_to_name(err));
+        }
+    }
 
-    esp_console_cmd_t cmd_scan = {
-        .command = "wifi_scan",
-        .help = "Scan networks, then choose by index",
-        .func = cmd_wifi_scan,
-    };
-    esp_console_cmd_t cmd_connect = {
-        .command = "wifi_connect",
-        .help = "wifi_connect <ssid> <password>",
-        .func = cmd_wifi_connect,
-    };
-    esp_console_cmd_t cmd_status = {
-        .command = "wifi_status",
-        .help = "Show Wi-Fi and time status",
-        .func = cmd_wifi_status,
-    };
-    esp_console_cmd_register(&cmd_scan);
-    esp_console_cmd_register(&cmd_connect);
-    esp_console_cmd_register(&cmd_status);
-
-    printf("Commands: wifi_scan, wifi_connect, wifi_status\n");
+    printf("Type 'help' for commands.\n");
 
     for (;;) {
-        const char *prompt = "screenone> ";
+        if (s_console_mode == CONSOLE_PASS) {
+            char pass[65];
+            int n = read_password(pass, sizeof(pass));
 
+            if (n < 0) {
+                printf("cancelled\n");
+                s_console_mode = CONSOLE_NORMAL;
+                continue;
+            }
+            if (n == 0) {
+                printf("empty password ignored; type 'open' for an open network\n");
+                continue;
+            }
+
+            const char *p = (strcasecmp(pass, "open") == 0) ? "" : pass;
+            esp_err_t err = wifi_prov_connect(s_pick_ssid, p);
+            printf("%s\n", err == ESP_OK ? "connecting..."
+                                         : esp_err_to_name(err));
+            s_console_mode = CONSOLE_NORMAL;
+            continue;
+        }
+
+        const char *prompt = "screenone> ";
         if (s_console_mode == CONSOLE_PICK) {
-            prompt = "network #: ";
-        } else if (s_console_mode == CONSOLE_PASS) {
-            prompt = "password: ";
+            prompt = "select ap # (q to cancel): ";
         }
 
         char *line = linenoise(prompt);
         if (line == NULL) {
             if (s_console_mode != CONSOLE_NORMAL) {
                 printf("cancelled\n");
+                free(s_scan_list);
+                s_scan_list = NULL;
+                s_scan_count = 0;
                 s_console_mode = CONSOLE_NORMAL;
             }
             vTaskDelay(pdMS_TO_TICKS(20));
@@ -595,7 +985,7 @@ static void console_task(void *arg)
             int ret = 0;
             esp_err_t err = esp_console_run(line, &ret);
             if (err == ESP_ERR_NOT_FOUND) {
-                printf("Unrecognized command\n");
+                printf("Unrecognized command (type 'help')\n");
             } else if (err != ESP_OK && err != ESP_ERR_INVALID_ARG) {
                 printf("error: %s\n", esp_err_to_name(err));
             } else if (err == ESP_OK && ret != 0) {
@@ -606,6 +996,9 @@ static void console_task(void *arg)
                 /* 终端可能额外送一个空行，忽略即可。 */
             } else if (strcasecmp(line, "q") == 0) {
                 printf("cancelled\n");
+                free(s_scan_list);
+                s_scan_list = NULL;
+                s_scan_count = 0;
                 s_console_mode = CONSOLE_NORMAL;
             } else {
                 char *end = NULL;
@@ -614,39 +1007,21 @@ static void console_task(void *arg)
                 if (end == line || *end != '\0' || idx < 0 ||
                     idx >= (long)s_scan_count) {
                     printf("invalid selection (0..%u, q to cancel)\n",
-                           s_scan_count ? s_scan_count - 1 : 0);
+                           s_scan_count ? s_scan_count - 1U : 0U);
                 } else {
                     strlcpy(s_pick_ssid,
                             (const char *)s_scan_list[idx].ssid,
                             sizeof(s_pick_ssid));
-                    printf("selected: %s\n", s_pick_ssid);
+                    printf("target  : \"%s\"\n", s_pick_ssid);
+                    free(s_scan_list);
+                    s_scan_list = NULL;
+                    s_scan_count = 0;
                     s_console_mode = CONSOLE_PASS;
                 }
             }
-        } else {
-            if (line[0] == '\0') {
-                printf("empty password ignored; type 'open' for an open network\n");
-                linenoiseFree(line);
-                continue;
-            }
-
-            printf("\n");
-            const char *pass = (strcasecmp(line, "open") == 0) ? "" : line;
-            esp_err_t err = wifi_prov_connect(s_pick_ssid, pass);
-            if (err == ESP_OK) {
-                printf("connecting to \"%s\"...\n", s_pick_ssid);
-            } else {
-                printf("connect failed: %s\n", esp_err_to_name(err));
-            }
-            s_console_mode = CONSOLE_NORMAL;
         }
 
         linenoiseFree(line);
-
-        if (s_scan_request) {
-            s_scan_request = false;
-            console_scan_and_select();
-        }
     }
 }
 
@@ -655,7 +1030,7 @@ static void wifi_retry_task(void *arg)
     (void)arg;
     for (;;) {
         vTaskDelay(pdMS_TO_TICKS(15000));
-        if (s_has_creds && s_state == WIFI_PROV_FAILED) {
+        if (!s_scanning && s_has_creds && s_state == WIFI_PROV_FAILED) {
             ESP_LOGI(TAG, "retrying STA connection");
             s_state = WIFI_PROV_CONNECTING;
             esp_wifi_connect();
@@ -726,6 +1101,9 @@ esp_err_t wifi_prov_start(void)
     ESP_RETURN_ON_ERROR(esp_wifi_set_config(WIFI_IF_AP, &ap_cfg), TAG,
                         "AP config");
     ESP_RETURN_ON_ERROR(esp_wifi_start(), TAG, "Wi-Fi start");
+    /* APSTA + 网页轮询要求低延迟；modem sleep 会让每次请求多等一个
+     * DTIM 周期，强制关闭（设备由 USB 供电，不以功耗为目标）。 */
+    esp_wifi_set_ps(WIFI_PS_NONE);
     ESP_RETURN_ON_ERROR(start_httpd(), TAG, "HTTP server");
 
     xTaskCreate(console_task, "console", 6144, NULL, 3, NULL);
@@ -755,6 +1133,11 @@ const char *wifi_prov_state_str(wifi_prov_state_t state)
     default:
         return "unknown";
     }
+}
+
+void wifi_prov_set_clock_control(int (*fn)(int stop))
+{
+    s_clock_control = fn;
 }
 
 bool wifi_prov_connected(void)

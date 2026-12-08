@@ -52,6 +52,9 @@ void epd_display_dual(const uint8_t *image, uint8_t update_sequence);
 
 /* 局部刷新接口（HS 档已实现并验证；其它 profile 视 LUT 而定）。 */
 void epd_display_partial(const uint8_t *image);
+/* 只重写原生坐标窗口的 RAM（HS 档）；局刷波形仍扫全屏，其它 profile 退回整屏局刷。 */
+void epd_display_partial_window(const uint8_t *image, uint16_t x, uint16_t y,
+                                uint16_t w, uint16_t h);
 void epd_display_partial_pair(const uint8_t *image, const uint8_t *previous);
 void epd_display_partial_base(const uint8_t *image);
 
