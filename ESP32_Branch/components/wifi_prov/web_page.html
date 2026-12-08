@@ -75,6 +75,10 @@ input[type=range]{width:100%;accent-color:var(--accent);margin:2px 0}
 @media(max-height:820px){#src-preview{height:96px}}
 .switch-row{display:flex;align-items:center;gap:7px;margin-top:6px;font-size:13px;cursor:pointer}
 .switch-row input{accent-color:var(--accent)}
+.text-adjust{margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
+.text-adjust .tools-grid{gap:0 26px}
+.text-adjust .text-grid{grid-template-columns:repeat(4,1fr);gap:0 12px}
+.text-reset{border:0;background:none;color:var(--accent);font:12px inherit;cursor:pointer;padding:0}
 .seg button:disabled{opacity:.4;cursor:default}
 input[type=range]:disabled{opacity:.45}
 #pane-text{margin-top:10px}
@@ -138,6 +142,30 @@ input[type=range]:disabled{opacity:.45}
           <input type="text" id="font-custom" placeholder="输入已安装字体名称，如 霞鹜文楷" hidden>
           <p class="hint" id="font-hint" style="margin-top:4px"></p>
           <div id="tpl-fields"></div>
+          <div class="text-adjust">
+            <div class="row" style="margin:0 0 4px">
+              <span class="cap" style="margin:0">文字调节</span>
+              <button class="text-reset" id="text-reset">重置</button>
+            </div>
+            <div class="tools-grid text-grid">
+              <div>
+                <div class="row"><span>字号</span><span class="hint" id="tscale-label" style="margin:0">100%</span></div>
+                <input type="range" id="tscale" min="60" max="180" value="100">
+              </div>
+              <div>
+                <div class="row"><span>水平</span><span class="hint" id="tdx-label" style="margin:0">0</span></div>
+                <input type="range" id="tdx" min="-40" max="40" value="0">
+              </div>
+              <div>
+                <div class="row"><span>垂直</span><span class="hint" id="tdy-label" style="margin:0">0</span></div>
+                <input type="range" id="tdy" min="-40" max="40" value="0">
+              </div>
+              <div>
+                <div class="row"><span>笔画</span><span class="hint" id="tthr-label" style="margin:0">150</span></div>
+                <input type="range" id="tthr" min="60" max="220" value="150">
+              </div>
+            </div>
+          </div>
         </div>
       </section>
 
@@ -300,6 +328,10 @@ const state = {
   flipH: false,
   flipV: false,
   gray: false,
+  textScale: 1,
+  textDx: 0,
+  textDy: 0,
+  textThr: 150,
   img: null,
   work: null,
   fitInfo: '',
@@ -326,15 +358,9 @@ const TEMPLATES = {
     ],
     render(ctx, w, h, f, k) {
       const text = (f.text || ' ').trim() || ' ';
-      let size = Math.floor(84 * k);
-      for (;;) {
-        ctx.font = `700 ${size}px ${font()}`;
-        if (size <= 12 || ctx.measureText(text).width <= w - 16) break;
-        size -= 2;
-      }
+      fitText(ctx, text, w - 16, h - 12, 700, 84 * k, 12);
       ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(text, w / 2, h / 2);
+      drawInkMiddle(ctx, text, w / 2, h / 2);
     },
   },
   note: {
@@ -346,17 +372,19 @@ const TEMPLATES = {
     render(ctx, w, h, f, k) {
       const ts = Math.floor(24 * k);
       const bs = Math.floor(16 * k);
-      const lh = Math.floor(bs * 1.5);
+      const title = f.title || '留言';
       ctx.textAlign = 'left';
-      ctx.textBaseline = 'top';
       ctx.font = `700 ${ts}px ${font()}`;
-      ctx.fillText(f.title || '留言', 10, 10);
+      drawInkTop(ctx, title, 10, 10);
+      const titleH = inkMetrics(ctx, title, ts).h;
       ctx.font = `${bs}px ${font()}`;
       const lines = wrapLines(ctx, f.body || '', w - 20);
-      let y = 10 + ts + 8;
+      const lh = Math.floor(bs * 1.5);
+      let y = 10 + titleH + 8;
       for (const line of lines) {
-        if (y + bs > h - 8) break;
-        ctx.fillText(line, 10, y);
+        const mh = inkMetrics(ctx, line, bs).h;
+        if (y + mh > h - 8) break;
+        drawInkTop(ctx, line, 10, y);
         y += lh;
       }
     },
@@ -371,14 +399,16 @@ const TEMPLATES = {
       const ts = Math.floor(22 * k);
       const is = Math.floor(16 * k);
       const lh = Math.floor(is * 1.6);
+      const title = f.title || '今日清单';
       ctx.textAlign = 'left';
-      ctx.textBaseline = 'middle';
       ctx.font = `700 ${ts}px ${font()}`;
-      ctx.fillText(f.title || '今日清单', 10, 12 + ts / 2);
-      let y = 12 + ts + 6;
+      drawInkTop(ctx, title, 10, 12);
+      const titleH = inkMetrics(ctx, title, ts).h;
       ctx.font = `${is}px ${font()}`;
+      let y = 12 + titleH + 6;
       const items = (f.items || '').split('\n').filter((s) => s.trim()).slice(0, 6);
       for (const raw of items) {
+        if (y + lh > h - 6) break;
         const checked = /^\[x\]\s*/i.test(raw);
         const text = raw.replace(/^\[x\]\s*/i, '');
         const box = is;
@@ -391,7 +421,7 @@ const TEMPLATES = {
           ctx.lineTo(10 + box * 0.82, y + lh / 2 - box * 0.25);
           ctx.stroke();
         }
-        ctx.fillText(text, 10 + box + 8, y + lh / 2);
+        drawInkMiddle(ctx, text, 10 + box + 8, y + lh / 2);
         y += lh;
       }
     },
@@ -405,14 +435,25 @@ const TEMPLATES = {
     ],
     render(ctx, w, h, f, k) {
       ctx.textAlign = 'left';
-      ctx.textBaseline = 'top';
-      ctx.font = `${Math.floor(18 * k)}px ${font()}`;
-      ctx.fillText(f.name || '商品名称', 10, 10);
-      ctx.font = `700 ${Math.floor(56 * k)}px ${font()}`;
-      ctx.fillText('¥ ' + (f.price || '0.00'), 10, Math.floor(34 * k));
-      ctx.font = `${Math.floor(13 * k)}px ${font()}`;
+      const name = f.name || '商品名称';
+      const ns = fitText(ctx, name, w - 20, Math.floor(h * 0.34), 700, 20 * k, 12);
+      drawInkTop(ctx, name, 10, 8);
+      const nh = inkMetrics(ctx, name, ns).h;
+
+      const unit = f.unit || '';
+      const us = fitText(ctx, unit, w - 20, Math.floor(h * 0.22), 0, 13 * k, 10);
+      const uh = inkMetrics(ctx, unit, us).h;
+      const unitTop = h - 6 - uh;
+
+      const price = '¥ ' + (f.price || '0.00');
+      const priceTop = 8 + nh + 2;
+      const priceMaxH = Math.max(18, unitTop - priceTop - 4);
+      fitText(ctx, price, w - 20, priceMaxH, 700, 56 * k, 12);
+      drawInkTop(ctx, price, 10, priceTop);
+
       ctx.textAlign = 'right';
-      ctx.fillText(f.unit || '', w - 10, h - Math.floor(22 * k));
+      fitText(ctx, unit, w - 20, Math.floor(h * 0.22), 0, 13 * k, 10);
+      drawInkTop(ctx, unit, w - 10, unitTop);
     },
   },
   plate: {
@@ -423,20 +464,51 @@ const TEMPLATES = {
     ],
     render(ctx, w, h, f, k) {
       const num = (f.number || ' ').trim() || ' ';
-      let size = Math.floor(92 * k);
-      for (;;) {
-        ctx.font = `700 ${size}px ${font()}`;
-        if (size <= 12 || ctx.measureText(num).width <= w - 20) break;
-        size -= 2;
-      }
       ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(num, w / 2, h * 0.42);
-      ctx.font = `${Math.floor(20 * k)}px ${font()}`;
-      ctx.fillText(f.label || '', w / 2, h * 0.82);
+      fitText(ctx, num, w - 20, Math.floor(h * 0.6), 700, 92 * k, 12);
+      drawInkMiddle(ctx, num, w / 2, h * 0.42);
+      const label = f.label || '';
+      fitText(ctx, label, w - 20, Math.floor(h * 0.2), 0, 20 * k, 10);
+      drawInkMiddle(ctx, label, w / 2, h * 0.82);
     },
   },
 };
+
+function inkMetrics(ctx, text, size) {
+  const m = ctx.measureText(text);
+  let a = m.actualBoundingBoxAscent;
+  let d = m.actualBoundingBoxDescent;
+  if (!isFinite(a) || !isFinite(d)) {
+    const px = /(\d+(?:\.\d+)?)px/.exec(ctx.font);
+    const s = size > 0 ? size : (px ? +px[1] : 16);
+    if (!isFinite(a)) a = s * 0.8;
+    if (!isFinite(d)) d = s * 0.2;
+  }
+  return { w: m.width, a, d, h: a + d };
+}
+
+function drawInkTop(ctx, text, x, top) {
+  ctx.textBaseline = 'alphabetic';
+  const m = inkMetrics(ctx, text, 0);
+  ctx.fillText(text, x, top + m.a);
+}
+
+function drawInkMiddle(ctx, text, x, cy) {
+  ctx.textBaseline = 'alphabetic';
+  const m = inkMetrics(ctx, text, 0);
+  ctx.fillText(text, x, cy + (m.a - m.d) / 2);
+}
+
+function fitText(ctx, text, maxW, maxH, weight, start, min) {
+  let size = Math.max(min, Math.floor(start));
+  for (;;) {
+    ctx.font = `${weight ? weight + ' ' : ''}${size}px ${font()}`;
+    const m = inkMetrics(ctx, text, size);
+    if (size <= min || (m.w <= maxW && m.h <= maxH)) break;
+    size -= 2;
+  }
+  return size;
+}
 
 function wrapLines(ctx, text, maxWidth) {
   const out = [];
@@ -538,10 +610,15 @@ function compose() {
     sctx.fillStyle = '#000';
     sctx.strokeStyle = '#000';
     const k = Math.min(src.width / 250, src.height / 122);
+    sctx.save();
+    sctx.translate(src.width / 2 + state.textDx, src.height / 2 + state.textDy);
+    sctx.scale(state.textScale, state.textScale);
+    sctx.translate(-src.width / 2, -src.height / 2);
     TEMPLATES[state.template].render(
       sctx, src.width, src.height,
       state.fields[state.template] || {}, k
     );
+    sctx.restore();
   }
 
   const out = $('#preview');
@@ -579,7 +656,7 @@ function toMono(canvas) {
     const x = idx % W;
     bits[y * STRIDE + (x >> 3)] |= 0x80 >> (x & 7);
   };
-  const thr = state.mode === 'image' ? state.threshold : 128;
+  const thr = state.mode === 'image' ? state.threshold : state.textThr;
   const mode = state.mode === 'image' ? state.dither : 'none';
 
   if (mode === 'none') {
@@ -1072,6 +1149,36 @@ function loadFile(file) {
   };
   img.src = url;
 }
+
+$('#tthr').addEventListener('input', (e) => {
+  state.textThr = +e.target.value;
+  $('#tthr-label').textContent = state.textThr;
+  updatePreview();
+});
+
+$('#tscale').addEventListener('input', (e) => {
+  state.textScale = +e.target.value / 100;
+  $('#tscale-label').textContent = e.target.value + '%';
+  updatePreview();
+});
+$('#tdx').addEventListener('input', (e) => {
+  state.textDx = +e.target.value;
+  $('#tdx-label').textContent = state.textDx;
+  updatePreview();
+});
+$('#tdy').addEventListener('input', (e) => {
+  state.textDy = +e.target.value;
+  $('#tdy-label').textContent = state.textDy;
+  updatePreview();
+});
+$('#text-reset').addEventListener('click', () => {
+  state.textScale = 1; state.textDx = 0; state.textDy = 0; state.textThr = 150;
+  $('#tscale').value = 100; $('#tscale-label').textContent = '100%';
+  $('#tdx').value = 0; $('#tdx-label').textContent = '0';
+  $('#tdy').value = 0; $('#tdy-label').textContent = '0';
+  $('#tthr').value = 150; $('#tthr-label').textContent = '150';
+  updatePreview();
+});
 
 renderFields();
 syncGrayLock();
