@@ -2,6 +2,19 @@
 
 汉朔 2.13 英寸墨水屏项目，按硬件平台分为 STM32G4 与 ESP32 两个版本目录。
 
+## STM32G4 网页串口控制台
+
+`Tools/stm32_serial_console.html` 是单文件 Web Serial 页面，用桌面版 Chrome/Edge
+直接打开（双击文件即可）后点击“连接串口”，选择 STM32 的 USB CDC 设备
+（VID 0483），即可像串口终端一样收发命令：`status`、`help`、`demo`、
+`text`、`rect`、`img/data/end`、`clock` 等。
+
+- 不需要 ESP32：浏览器直接打开 USB 串口，因此页面必须在插着 USB 线的电脑上使用
+- 串口是独占的，使用前关闭 VS Code 监视器、串口助手等占用 COM 口的程序
+- Firefox、Safari 和手机浏览器不支持 Web Serial
+- 行结尾默认 CR（固件同时接受 CR/LF），可切换；USB CDC 下波特率不生效
+- 页面会记住行结尾和波特率设置（localStorage）
+
 ## 目录结构
 
 | 路径 | 说明 |

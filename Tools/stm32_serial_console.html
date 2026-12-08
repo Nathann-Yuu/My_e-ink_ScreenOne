@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>STM32G4 串口控制台</title>
+<style>
+:root{
+  --bg:#d7dde5;--card:#f2f5f8;--ink:#22262b;--muted:#646c76;--line:#c9d0d9;
+  --accent:#0f766e;--accent-soft:#dff0ec;
+}
+*{box-sizing:border-box;scrollbar-width:thin}
+[hidden]{display:none!important}
+html,body{height:100%}
+body{margin:0;color:var(--ink);overflow:hidden;
+  background:linear-gradient(180deg,#dce2e9,#cfd6de);
+  font:14px/1.5 "Microsoft YaHei","PingFang SC","Noto Sans CJK SC",sans-serif}
+.wrap{height:100%;max-width:1100px;margin:0 auto;padding:14px 18px;display:flex;flex-direction:column;gap:12px}
+header{display:flex;align-items:center;justify-content:space-between;gap:12px}
+h1{font-size:18px;margin:0;letter-spacing:.3px}
+.sub{color:var(--muted);font-size:12px;margin-top:2px}
+.head-right{display:flex;align-items:center;gap:8px}
+.badge{font-size:12px;padding:5px 11px;border-radius:999px;background:#dfe3e8;color:var(--muted);white-space:nowrap}
+.badge.on{background:var(--accent-soft);color:var(--accent)}
+.btn{border:0;border-radius:10px;padding:9px 16px;font:600 14px inherit;background:var(--accent);color:#fff;cursor:pointer}
+.btn:disabled{opacity:.5;cursor:default}
+.btn.secondary{background:#e6e9ee;color:var(--ink);font-weight:500}
+.banner{border:1px solid #e7c9a0;background:#fbf1e2;color:#8a5a11;border-radius:12px;padding:10px 14px;font-size:13px}
+main{flex:1;min-height:0;display:flex;flex-direction:column;gap:12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;min-width:0}
+.term-card{flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden;background:#1c2229;border-color:#2b333c}
+.term-head{display:flex;align-items:center;gap:10px;padding:9px 14px;border-bottom:1px solid #2c343d;background:#232a32;color:#9aa7b4;font-size:12.5px}
+.dot{width:9px;height:9px;border-radius:50%;background:#5c6874;flex:none}
+.dot.on{background:#38b48b}
+.term-tools{margin-left:auto;display:flex;align-items:center;gap:14px}
+.term-tools .check{color:#9aa7b4}
+.link{border:0;background:transparent;color:#8fb8d8;font:inherit;font-size:12.5px;cursor:pointer;padding:0}
+#term{flex:1;margin:0;padding:12px 14px;overflow:auto;background:#1c2229;color:#d6dee6;
+  font:13px/1.6 Consolas,"Courier New",monospace;white-space:pre-wrap;word-break:break-word}
+#term .in{color:#7fd1c4}
+#term .err{color:#f2a0a0}
+#term .sys{color:#8b98a5}
+.input-card{padding:12px 14px}
+.input-row{display:flex;align-items:center;gap:10px}
+.prompt{font:13px Consolas,"Courier New",monospace;color:var(--muted);flex:none}
+#cmd{flex:1;min-width:0;padding:9px 12px;border:1px solid var(--line);border-radius:10px;
+  font:13px Consolas,"Courier New",monospace;background:#fbfcfd;color:var(--ink)}
+#cmd:focus{outline:2px solid var(--accent-soft);border-color:var(--accent)}
+.opts{display:flex;align-items:center;gap:18px;margin-top:10px;font-size:12.5px;color:var(--muted);flex-wrap:wrap}
+.opts label{display:flex;align-items:center;gap:6px}
+.opts select{padding:4px 8px;border:1px solid var(--line);border-radius:8px;background:#fbfcfd;font:12.5px inherit;color:var(--ink)}
+.quick{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.qc{border:1px solid var(--line);background:#fbfcfd;border-radius:999px;padding:4px 11px;
+  font:12.5px inherit;color:var(--ink);cursor:pointer}
+.qc:hover{border-color:var(--accent);background:var(--accent-soft)}
+.hint{color:var(--muted);font-size:12px;margin:8px 0 0}
+.check{display:flex;align-items:center;gap:6px;font-size:12.5px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>STM32G4 串口控制台</h1>
+      <div class="sub">USB 虚拟串口 · Web Serial · 不经过 ESP32</div>
+    </div>
+    <div class="head-right">
+      <span class="badge" id="badge">未连接</span>
+      <button class="btn" id="connect">连接串口</button>
+      <button class="btn secondary" id="disconnect" disabled>断开</button>
+    </div>
+  </header>
+
+  <div class="banner" id="banner" hidden></div>
+
+  <main>
+    <section class="card term-card">
+      <div class="term-head">
+        <span class="dot" id="dot"></span>
+        <span id="port-label">未选择端口</span>
+        <div class="term-tools">
+          <label class="check"><input type="checkbox" id="autoscroll" checked> 自动滚动</label>
+          <button class="link" id="clear">清空</button>
+        </div>
+      </div>
+      <pre id="term"></pre>
+    </section>
+
+    <section class="card input-card">
+      <div class="input-row">
+        <span class="prompt">EPD&gt;</span>
+        <input id="cmd" placeholder="输入命令，Enter 发送；↑↓ 翻历史" autocomplete="off" spellcheck="false" disabled>
+        <button class="btn" id="send" disabled>发送</button>
+      </div>
+      <div class="opts">
+        <label>行结尾
+          <select id="eol">
+            <option value="cr" selected>CR（\r，固件默认）</option>
+            <option value="lf">LF（\n）</option>
+            <option value="crlf">CRLF（\r\n）</option>
+          </select>
+        </label>
+        <label>波特率
+          <select id="baud">
+            <option>115200</option>
+            <option>9600</option>
+            <option>57600</option>
+            <option>230400</option>
+            <option>460800</option>
+            <option>921600</option>
+          </select>
+        </label>
+      </div>
+      <div class="quick" id="quick"></div>
+      <p class="hint">USB CDC 虚拟串口不实际使用波特率；改用 UART 时才需要匹配。连接前请关闭 VS Code 串口监视器等占用 COM 口的程序。刷新屏幕的命令（demo / clear / flush / end）会阻塞约 6 秒，属正常现象。</p>
+    </section>
+  </main>
+</div>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const term = $('#term');
+const cmdInput = $('#cmd');
+const badge = $('#badge');
+const dot = $('#dot');
+const banner = $('#banner');
+const portLabel = $('#port-label');
+
+let port = null;
+let reader = null;
+let writer = null;
+let keepReading = false;
+let decoder = null;
+let connected = false;
+
+const history = [];
+let hIndex = 0;
+
+function log(text, cls) {
+  if (!text) return;
+  const span = document.createElement('span');
+  if (cls) span.className = cls;
+  span.textContent = text;
+  term.appendChild(span);
+  if ($('#autoscroll').checked) term.scrollTop = term.scrollHeight;
+}
+
+function logError(text) {
+  log(text, 'err');
+}
+
+function setConnected(on, label) {
+  connected = on;
+  badge.textContent = on ? '已连接' : '未连接';
+  badge.className = 'badge' + (on ? ' on' : '');
+  dot.className = 'dot' + (on ? ' on' : '');
+  portLabel.textContent = label || '未选择端口';
+  $('#connect').disabled = on;
+  $('#disconnect').disabled = !on;
+  cmdInput.disabled = !on;
+  $('#send').disabled = !on;
+  if (on) cmdInput.focus();
+}
+
+function normalize(text) {
+  return text.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+}
+
+async function connect() {
+  if (!('serial' in navigator)) {
+    banner.hidden = false;
+    banner.textContent = '当前浏览器不支持 Web Serial。请使用桌面版 Chrome 或 Edge（Firefox、Safari 和手机浏览器不支持）。';
+    return;
+  }
+  try {
+    port = await navigator.serial.requestPort();
+    await port.open({ baudRate: +$('#baud').value });
+    writer = port.writable.getWriter();
+    decoder = new TextDecoder();
+    keepReading = true;
+    const info = port.getInfo ? port.getInfo() : {};
+    const vid = info.usbVendorId != null ? info.usbVendorId.toString(16).toUpperCase().padStart(4, '0') : '';
+    const pid = info.usbProductId != null ? info.usbProductId.toString(16).toUpperCase().padStart(4, '0') : '';
+    const label = vid ? `USB ${vid}:${pid}` : '串口已打开';
+    setConnected(true, label);
+    log(`[sys] 已连接 ${label}，波特率 ${$('#baud').value}（USB CDC 下不使用）\n`, 'sys');
+    readLoop();
+  } catch (e) {
+    logError(`\n连接失败：${e.message || e}\n`);
+    log('[sys] 若提示端口被占用，请关闭串口监视器或串口助手后重试。\n', 'sys');
+  }
+}
+
+async function readLoop() {
+  while (keepReading && port && port.readable) {
+    let chunkReader = null;
+    try {
+      chunkReader = port.readable.getReader();
+      reader = chunkReader;
+      while (keepReading) {
+        const { value, done } = await chunkReader.read();
+        if (done) break;
+        if (value && value.length) log(normalize(decoder.decode(value, { stream: true })));
+      }
+    } catch (e) {
+      if (keepReading) logError(`\n读取中断：${e.message || e}\n`);
+    } finally {
+      if (chunkReader) {
+        try { chunkReader.releaseLock(); } catch (e) {}
+      }
+      reader = null;
+    }
+  }
+  if (keepReading) {
+    keepReading = false;
+    await cleanup('串口已断开');
+  }
+}
+
+async function cleanup(message) {
+  keepReading = false;
+  try { if (reader) await reader.cancel(); } catch (e) {}
+  await new Promise((r) => setTimeout(r, 30));
+  try { if (writer) writer.releaseLock(); } catch (e) {}
+  writer = null;
+  try { if (port) await port.close(); } catch (e) {}
+  port = null;
+  reader = null;
+  setConnected(false);
+  if (message) log(`\n[sys] ${message}\n`, 'sys');
+}
+
+function eolSuffix() {
+  const v = $('#eol').value;
+  return v === 'lf' ? '\n' : v === 'crlf' ? '\r\n' : '\r';
+}
+
+async function sendLine(text) {
+  if (!writer || !text.trim()) return;
+  const line = text.replace(/[\r\n]+$/, '');
+  log(`${line}\n`, 'in');
+  try {
+    await writer.write(new TextEncoder().encode(line + eolSuffix()));
+  } catch (e) {
+    logError(`\n发送失败：${e.message || e}\n`);
+  }
+}
+
+function remember(line) {
+  if (!line) return;
+  if (history[history.length - 1] !== line) history.push(line);
+  if (history.length > 100) history.shift();
+  hIndex = history.length;
+}
+
+$('#connect').addEventListener('click', connect);
+
+$('#disconnect').addEventListener('click', async () => {
+  if (!port) return;
+  await cleanup('已断开连接');
+});
+
+$('#cmd').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') {
+    const v = cmdInput.value;
+    if (!v.trim()) return;
+    remember(v);
+    sendLine(v);
+    cmdInput.value = '';
+  } else if (e.key === 'ArrowUp') {
+    if (!history.length) return;
+    e.preventDefault();
+    hIndex = Math.max(0, hIndex - 1);
+    cmdInput.value = history[hIndex] || '';
+  } else if (e.key === 'ArrowDown') {
+    if (!history.length) return;
+    e.preventDefault();
+    hIndex = Math.min(history.length, hIndex + 1);
+    cmdInput.value = history[hIndex] || '';
+  }
+});
+
+$('#send').addEventListener('click', () => {
+  const v = cmdInput.value;
+  if (!v.trim()) return;
+  remember(v);
+  sendLine(v);
+  cmdInput.value = '';
+  cmdInput.focus();
+});
+
+$('#clear').addEventListener('click', () => { term.textContent = ''; });
+
+const QUICK = [
+  'status', 'help', 'demo', 'flush', 'clock', 'clock stop',
+  'clear w', 'clear b', 'rot 90', 'rot 0', 'pbase', 'pflush', 'led 1', 'led 0',
+];
+const quickBox = $('#quick');
+for (const q of QUICK) {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'qc';
+  b.textContent = q;
+  b.title = '填入命令，按 Enter 发送';
+  b.addEventListener('click', () => {
+    cmdInput.value = q;
+    cmdInput.focus();
+  });
+  quickBox.appendChild(b);
+}
+
+if (!('serial' in navigator)) {
+  banner.hidden = false;
+  banner.textContent = '当前浏览器不支持 Web Serial。请使用桌面版 Chrome 或 Edge（Firefox、Safari 和手机浏览器不支持）。';
+} else if (!window.isSecureContext) {
+  banner.hidden = false;
+  banner.textContent = 'Web Serial 需要安全上下文：请用本地文件打开本页，或通过 localhost/HTTPS 访问。';
+}
+
+try {
+  const savedEol = localStorage.getItem('screenone.stm32.eol');
+  if (savedEol) $('#eol').value = savedEol;
+  const savedBaud = localStorage.getItem('screenone.stm32.baud');
+  if (savedBaud) $('#baud').value = savedBaud;
+} catch (e) {}
+$('#eol').addEventListener('change', () => {
+  try { localStorage.setItem('screenone.stm32.eol', $('#eol').value); } catch (e) {}
+});
+$('#baud').addEventListener('change', () => {
+  try { localStorage.setItem('screenone.stm32.baud', $('#baud').value); } catch (e) {}
+});
+
+log('[sys] 点击“连接串口”，在弹窗中选择 STM32 的 USB 串行设备（VID 0483 为 STMicroelectronics）。\n', 'sys');
+</script>
+</body>
+</html>
