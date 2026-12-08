@@ -10,9 +10,10 @@
   --accent:#0f766e;--accent-soft:#e6f4f1;
 }
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--ink);
+html{scrollbar-gutter:stable}
+body{margin:0;background:var(--bg);color:var(--ink);overflow-y:scroll;
   font:15px/1.55 "Microsoft YaHei","PingFang SC","Noto Sans CJK SC",sans-serif}
-.wrap{max-width:720px;margin:0 auto;padding:18px 16px 48px}
+.wrap{width:100%;max-width:720px;margin:0 auto;padding:18px 16px 48px}
 header{display:flex;align-items:center;justify-content:space-between;margin:8px 0 16px;gap:12px}
 h1{font-size:20px;margin:0;letter-spacing:.5px}
 .sub{color:var(--muted);font-size:12px;margin-top:2px}
@@ -39,15 +40,15 @@ textarea{min-height:76px;resize:vertical}
 .seg{display:flex;background:#eceef2;border-radius:10px;padding:3px;gap:3px}
 .seg button{flex:1;border:0;background:transparent;padding:8px 4px;border-radius:8px;font:inherit;color:var(--muted);cursor:pointer;white-space:nowrap}
 .seg button.active{background:#fff;color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.06)}
-.preview-wrap{background:#e9ebef;border-radius:14px;padding:14px;display:flex;justify-content:center}
-canvas#preview{width:100%;max-width:500px;height:auto;background:#fff;border-radius:4px;border:1px solid #cfd4db;image-rendering:pixelated}
+.preview-wrap{background:#e9ebef;border-radius:14px;padding:14px;display:flex;justify-content:center;min-width:0}
+canvas#preview{display:block;width:100%;max-width:500px;height:auto;background:#fff;border-radius:4px;border:1px solid #cfd4db;image-rendering:pixelated}
 .btn{width:100%;border:0;border-radius:12px;padding:14px;font:600 16px inherit;background:var(--accent);color:#fff;cursor:pointer}
 .btn:disabled{opacity:.55;cursor:default}
 .btn.secondary{background:#eef0f3;color:var(--ink);font-weight:500}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .hint{color:var(--muted);font-size:13px;margin:8px 0 0}
 .status{font-size:13px;color:var(--muted);margin-top:10px;min-height:18px}
-.row{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:12px}
+.row{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:12px;flex-wrap:wrap}
 .row:first-of-type{margin-top:0}
 input[type=range]{width:100%;accent-color:var(--accent)}
 .check{display:flex;align-items:center;gap:8px;font-size:14px}
@@ -112,12 +113,39 @@ input[type=range]{width:100%;accent-color:var(--accent)}
         <button data-v="stretch">拉伸</button>
       </div>
     </div>
-    <div class="row" id="dither-row">
-      <label class="check"><input type="checkbox" id="dither" checked> 抖动</label>
-      <span class="hint" id="thr-label" style="margin:0">阈值 128</span>
+    <div class="row" id="dither-row"><span>抖动</span>
+      <div class="seg" id="dither">
+        <button data-v="fs" class="active">误差扩散</button>
+        <button data-v="bayer">网点</button>
+        <button data-v="none">关闭</button>
+      </div>
     </div>
-    <div id="thr-row"><input type="range" id="thr" min="0" max="255" value="128"></div>
-    <div class="row"><label class="check"><input type="checkbox" id="invert"> 反色</label></div>
+    <div class="row" id="thr-row"><span class="hint" id="thr-label" style="margin:0">阈值 128</span></div>
+    <div><input type="range" id="thr" min="0" max="255" value="128"></div>
+    <div class="row"><label class="check"><input type="checkbox" id="invert"> 反色（预览会同步变化）</label></div>
+  </div>
+
+  <div class="card" id="image-tools">
+    <h2>图片处理</h2>
+    <div class="row"><span>亮度</span><span class="hint" id="bright-label" style="margin:0">0</span></div>
+    <input type="range" id="bright" min="-100" max="100" value="0">
+    <div class="row"><span>对比度</span><span class="hint" id="contrast-label" style="margin:0">1.00</span></div>
+    <input type="range" id="contrast" min="50" max="200" value="100">
+    <div class="row"><span>伽马</span><span class="hint" id="gamma-label" style="margin:0">1.00</span></div>
+    <input type="range" id="gamma" min="50" max="200" value="100">
+    <div class="row"><span>旋转</span>
+      <div class="seg" id="rotate">
+        <button data-v="0" class="active">0°</button>
+        <button data-v="90">90°</button>
+        <button data-v="180">180°</button>
+        <button data-v="270">270°</button>
+      </div>
+    </div>
+    <div class="row">
+      <label class="check"><input type="checkbox" id="fliph"> 水平翻转</label>
+      <label class="check"><input type="checkbox" id="flipv"> 垂直翻转</label>
+    </div>
+    <button class="btn secondary" id="reset-img" style="margin-top:12px">重置图片处理</button>
   </div>
 
   <div class="card">
@@ -125,6 +153,7 @@ input[type=range]{width:100%;accent-color:var(--accent)}
     <div class="preview-wrap"><canvas id="preview" width="250" height="122"></canvas></div>
     <p class="hint">预览就是实际会发送的 1bpp 像素；推送后设备整屏刷新约 6 秒。</p>
     <button class="btn" id="push">推送到屏幕</button>
+    <button class="btn secondary" id="push-clock" style="margin-top:10px">回到时钟页（首页）</button>
     <div class="status" id="push-status"></div>
   </div>
 </section>
@@ -189,8 +218,14 @@ const state = {
   orient: 'land',
   fit: 'contain',
   threshold: 128,
-  dither: true,
+  dither: 'fs',
   invert: false,
+  brightness: 0,
+  contrast: 1,
+  gamma: 1,
+  rotate: 0,
+  flipH: false,
+  flipV: false,
   img: null,
   fields: {},
 };
@@ -357,6 +392,20 @@ function renderFields() {
   }
 }
 
+function prepareImage() {
+  const img = state.img;
+  const swap = state.rotate === 90 || state.rotate === 270;
+  const c = document.createElement('canvas');
+  c.width = swap ? img.height : img.width;
+  c.height = swap ? img.width : img.height;
+  const x = c.getContext('2d');
+  x.translate(c.width / 2, c.height / 2);
+  x.rotate(state.rotate * Math.PI / 180);
+  x.scale(state.flipH ? -1 : 1, state.flipV ? -1 : 1);
+  x.drawImage(img, -img.width / 2, -img.height / 2);
+  return c;
+}
+
 function drawImage(ctx, w, h) {
   ctx.fillStyle = '#fff';
   ctx.fillRect(0, 0, w, h);
@@ -368,7 +417,8 @@ function drawImage(ctx, w, h) {
     ctx.fillText('选择图片后在这里预览', w / 2, h / 2);
     return;
   }
-  const iw = state.img.width, ih = state.img.height;
+  const src = prepareImage();
+  const iw = src.width, ih = src.height;
   let sx = 0, sy = 0, sw = iw, sh = ih, dx = 0, dy = 0, dw = w, dh = h;
   if (state.fit === 'contain') {
     const r = Math.min(w / iw, h / ih);
@@ -379,7 +429,7 @@ function drawImage(ctx, w, h) {
     sw = w / r; sh = h / r;
     sx = (iw - sw) / 2; sy = (ih - sh) / 2;
   }
-  ctx.drawImage(state.img, sx, sy, sw, sh, dx, dy, dw, dh);
+  ctx.drawImage(src, sx, sy, sw, sh, dx, dy, dw, dh);
 }
 
 function compose() {
@@ -414,11 +464,21 @@ function compose() {
   return out;
 }
 
+function adjustLum(v) {
+  let x = v + state.brightness;
+  x = (x - 128) * state.contrast + 128;
+  x = 255 * Math.pow(Math.max(0, Math.min(255, x)) / 255, state.gamma);
+  return Math.max(0, Math.min(255, x));
+}
+
+const BAYER4 = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+
 function toMono(canvas) {
   const data = canvas.getContext('2d').getImageData(0, 0, W, H).data;
   const lum = new Float32Array(W * H);
   for (let i = 0; i < W * H; i++) {
-    lum[i] = 0.299 * data[i * 4] + 0.587 * data[i * 4 + 1] + 0.114 * data[i * 4 + 2];
+    const v = 0.299 * data[i * 4] + 0.587 * data[i * 4 + 1] + 0.114 * data[i * 4 + 2];
+    lum[i] = state.mode === 'image' ? adjustLum(v) : v;
   }
   const bits = new Uint8Array(STRIDE * H);
   const put = (idx, black) => {
@@ -428,13 +488,23 @@ function toMono(canvas) {
     bits[y * STRIDE + (x >> 3)] |= 0x80 >> (x & 7);
   };
   const thr = state.mode === 'image' ? state.threshold : 128;
-  const useDither = state.mode === 'image' && state.dither;
+  const mode = state.mode === 'image' ? state.dither : 'none';
 
-  if (!useDither) {
+  if (mode === 'none') {
     for (let i = 0; i < W * H; i++) {
       let black = lum[i] < thr;
       if (state.invert) black = !black;
       put(i, black);
+    }
+  } else if (mode === 'bayer') {
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        const level = Math.max(0, Math.min(255,
+          thr - 128 + (BAYER4[(y & 3) * 4 + (x & 3)] + 0.5) * 255 / 16));
+        let black = lum[y * W + x] < level;
+        if (state.invert) black = !black;
+        put(y * W + x, black);
+      }
     }
   } else {
     for (let y = 0; y < H; y++) {
@@ -617,6 +687,7 @@ document.querySelectorAll('[data-mode]').forEach((b) => {
     $('#fit-row').hidden = state.mode !== 'image';
     $('#dither-row').hidden = state.mode !== 'image';
     $('#thr-row').hidden = state.mode !== 'image';
+    $('#image-tools').hidden = state.mode !== 'image';
     updatePreview();
   });
 });
@@ -646,8 +717,71 @@ document.querySelectorAll('#fit button').forEach((b) => {
   });
 });
 
-$('#dither').addEventListener('change', (e) => { state.dither = e.target.checked; updatePreview(); });
+document.querySelectorAll('#dither button').forEach((b) => {
+  b.addEventListener('click', () => {
+    state.dither = b.dataset.v;
+    document.querySelectorAll('#dither button').forEach((x) => x.classList.toggle('active', x === b));
+    updatePreview();
+  });
+});
 $('#invert').addEventListener('change', (e) => { state.invert = e.target.checked; updatePreview(); });
+
+$('#bright').addEventListener('input', (e) => {
+  state.brightness = +e.target.value;
+  $('#bright-label').textContent = state.brightness;
+  updatePreview();
+});
+$('#contrast').addEventListener('input', (e) => {
+  state.contrast = +e.target.value / 100;
+  $('#contrast-label').textContent = state.contrast.toFixed(2);
+  updatePreview();
+});
+$('#gamma').addEventListener('input', (e) => {
+  state.gamma = +e.target.value / 100;
+  $('#gamma-label').textContent = state.gamma.toFixed(2);
+  updatePreview();
+});
+document.querySelectorAll('#rotate button').forEach((b) => {
+  b.addEventListener('click', () => {
+    state.rotate = +b.dataset.v;
+    document.querySelectorAll('#rotate button').forEach((x) => x.classList.toggle('active', x === b));
+    updatePreview();
+  });
+});
+$('#fliph').addEventListener('change', (e) => { state.flipH = e.target.checked; updatePreview(); });
+$('#flipv').addEventListener('change', (e) => { state.flipV = e.target.checked; updatePreview(); });
+
+$('#reset-img').addEventListener('click', () => {
+  state.brightness = 0; state.contrast = 1; state.gamma = 1;
+  state.rotate = 0; state.flipH = false; state.flipV = false;
+  state.dither = 'fs'; state.threshold = 128; state.invert = false;
+  $('#bright').value = 0; $('#bright-label').textContent = '0';
+  $('#contrast').value = 100; $('#contrast-label').textContent = '1.00';
+  $('#gamma').value = 100; $('#gamma-label').textContent = '1.00';
+  $('#thr').value = 128; $('#thr-label').textContent = '阈值 128';
+  $('#fliph').checked = false; $('#flipv').checked = false;
+  $('#invert').checked = false;
+  document.querySelectorAll('#rotate button').forEach((x) => x.classList.toggle('active', x.dataset.v === '0'));
+  document.querySelectorAll('#dither button').forEach((x) => x.classList.toggle('active', x.dataset.v === 'fs'));
+  updatePreview();
+});
+
+$('#push-clock').addEventListener('click', async () => {
+  const st = $('#push-status');
+  st.textContent = '正在返回时钟页…';
+  try {
+    const r = await fetch('/api/control', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: 'action=clock',
+    });
+    if (!r.ok) throw new Error(await r.text());
+    st.textContent = '已返回时钟页';
+    refreshStatus();
+  } catch (e) {
+    st.textContent = '操作失败：' + e.message;
+  }
+});
 $('#thr').addEventListener('input', (e) => {
   state.threshold = +e.target.value;
   $('#thr-label').textContent = '阈值 ' + state.threshold;
