@@ -75,11 +75,20 @@ connecting...
   ESP32 只支持 2.4 GHz，电脑列表里的 5 GHz 网络不会出现。
 
 凭据保存在 NVS，下次上电自动重连；连接失败时每 15 秒重试一次。
+断网时每次连接失败最多重绘一次状态页；失败 3 次（`WIFI_FAIL_MAX`）或断网
+超过 120 秒（`WIFI_GIVE_UP_US`）仍未连上，就切换为静态的
+`WAITING FOR NETWORK` 页，不再随 Wi-Fi 状态翻转反复刷屏；后台仍每 15 秒
+重试，连上后自动回到状态页并继续对时。串口 `wifi` 向导的密码输入窗口为
+180 秒（`PASSWORD_TIMEOUT_MS`），超时回到命令行，重新输入 `wifi` 即可。
 
 ## 时钟页
 
-Wi-Fi 获取 IP 后启动 SNTP（`ntp.aliyun.com` / `cn.pool.ntp.org`），时区 `CST-8`。
-时间有效后切换到时钟页：
+Wi-Fi 获取 IP 后启动 SNTP（`ntp.tencent.com` / `cn.pool.ntp.org` /
+`ntp.aliyun.com`，按此顺序，超时 15 秒换下一个），时区 `CST-8`。SNTP 由
+独立任务维护，与开机首屏刷新并行，且关闭了 0–5 秒随机启动延迟；首次对时
+期间每 8 秒主动重启一次并轮换主服务器，避免首包丢失后干等 15 秒。换网或重连拿到 IP 后会重启 SNTP 立即再
+对一次时，不等退避重试；已连接但时间还没就绪时，状态页最后一行显示
+`NTP : waiting for time`。时间有效后切换到时钟页：
 
 - 大字显示 `HH:MM:SS`，下方为 `YYYY年MM月DD日 星期X` 和 `农历X月XX`
 - 数字与汉字在同一行内垂直居中（ASCII 在 16 像素汉字行中下移 4 像素）
@@ -189,6 +198,11 @@ ESP32_Branch/
 ```text
 idf.py -p COM10 build flash monitor
 ```
+
+该板 USB-UART 的 DTR/RTS 接 EN/IO0：自动下载偶发 `Wrong boot mode (0x13)`，
+可改用 `idf.py -p COM10 -b 115200 flash`，仍失败时按住 BOOT 再复位。串口工具
+打开后如果把 EN 一直拉低，会出现“指示灯不亮、屏幕不动、复位键无效”的假死
+现象；把 DTR/RTS 释放为高电平，或重新插拔 USB，即可恢复。
 
 内存较小的电脑可用 2 个并行任务，避免 ninja 并行编译耗尽内存：
 

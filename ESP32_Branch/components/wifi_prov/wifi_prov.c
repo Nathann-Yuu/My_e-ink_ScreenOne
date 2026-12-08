@@ -40,6 +40,7 @@
 #define AP_PASSWORD "screenone"
 #define NVS_NAMESPACE "wifi_cfg"
 #define TIME_VALID_THRESHOLD 1600000000LL /* 2020-09；用于判断 SNTP 是否已对时 */
+#define PASSWORD_TIMEOUT_MS (180 * 1000)  /* 串口手输密码留足 3 分钟 */
 
 static const char *TAG = "wifi";
 
@@ -824,6 +825,8 @@ static int cmd_wifi(int argc, char **argv)
 static int read_password(char *buf, size_t cap)
 {
     size_t n = 0;
+    int64_t deadline = esp_timer_get_time() +
+                       (int64_t)PASSWORD_TIMEOUT_MS * 1000;
 
     printf("password: ");
     fflush(stdout);
@@ -831,8 +834,16 @@ static int read_password(char *buf, size_t cap)
 
     for (;;) {
         uint8_t c;
+
+        if (esp_timer_get_time() >= deadline) {
+            printf("\npassword input timed out (%d s); "
+                   "type 'wifi' to try again\n",
+                   PASSWORD_TIMEOUT_MS / 1000);
+            buf[0] = '\0';
+            return -2;
+        }
         if (uart_read_bytes(CONFIG_ESP_CONSOLE_UART_NUM, &c, 1,
-                            portMAX_DELAY) != 1) {
+                            pdMS_TO_TICKS(500)) != 1) {
             continue;
         }
         if (c == 0x03) { /* Ctrl-C */
@@ -937,6 +948,10 @@ static void console_task(void *arg)
             char pass[65];
             int n = read_password(pass, sizeof(pass));
 
+            if (n == -2) {
+                s_console_mode = CONSOLE_NORMAL;
+                continue;
+            }
             if (n < 0) {
                 printf("cancelled\n");
                 s_console_mode = CONSOLE_NORMAL;
@@ -1148,6 +1163,11 @@ bool wifi_prov_connected(void)
 const char *wifi_prov_ip(void)
 {
     return s_ip;
+}
+
+const char *wifi_prov_sta_ssid(void)
+{
+    return s_sta_ssid[0] != '\0' ? s_sta_ssid : "-";
 }
 
 httpd_handle_t wifi_prov_httpd(void)

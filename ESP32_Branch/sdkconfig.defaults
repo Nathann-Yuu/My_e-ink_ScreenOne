@@ -11,3 +11,8 @@ CONFIG_PARTITION_TABLE_SINGLE_APP_LARGE=y
 
 # HTTP 页面与 Wi-Fi 回调需要更大主栈
 CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192
+
+# SNTP 备用服务器：tencent / cn.pool / aliyun（默认只保留 1 个）
+CONFIG_LWIP_SNTP_MAX_SERVERS=3
+# 首包立即发出，不再随机等 0~5 s 启动延迟
+CONFIG_LWIP_SNTP_STARTUP_DELAY=n
