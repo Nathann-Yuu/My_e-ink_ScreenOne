@@ -176,6 +176,7 @@ static esp_err_t api_status_get(httpd_req_t *req)
              (unsigned)(esp_timer_get_time() / 1000000));
 
     httpd_resp_set_type(req, "application/json");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
     return httpd_resp_sendstr(req, json);
 }
 
