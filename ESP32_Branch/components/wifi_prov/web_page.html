@@ -45,7 +45,7 @@ textarea{min-height:64px;resize:vertical}
 .seg button{flex:1;border:0;background:transparent;padding:6px 4px;border-radius:7px;font:inherit;font-size:13px;color:var(--muted);cursor:pointer;white-space:nowrap}
 .seg button.active{background:#fbfcfd;color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.06)}
 .preview-wrap{background:#dde1e6;border-radius:12px;padding:8px;display:flex;justify-content:center;min-width:0}
-canvas#preview{display:block;width:100%;max-width:440px;height:auto;background:#fff;border-radius:3px;border:1px solid #c6ccd4;image-rendering:pixelated}
+canvas#preview{display:block;width:100%;max-width:400px;height:auto;background:#fff;border-radius:3px;border:1px solid #c6ccd4;image-rendering:pixelated}
 .btn{width:100%;border:0;border-radius:10px;padding:11px 12px;font:600 15px inherit;background:var(--accent);color:#fff;cursor:pointer}
 .btn:disabled{opacity:.5;cursor:default}
 .btn.secondary{background:#e6e9ee;color:var(--ink);font-weight:500}
@@ -69,16 +69,20 @@ input[type=range]{width:100%;accent-color:var(--accent);margin:2px 0}
 .opt-grid{display:grid;grid-template-columns:1fr 1fr;gap:9px 14px}
 .cap{display:block;font-size:12px;color:var(--muted);margin-bottom:3px}
 .mini-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
-.src-box{display:flex;align-items:center;gap:10px;margin-bottom:8px}
-.src-label{font-size:12px;color:var(--muted);white-space:nowrap}
-#src-preview{display:block;flex:1;min-width:0;max-height:74px;object-fit:contain;background:#eceff2;border:1px solid var(--line);border-radius:8px}
+.src-box{display:block;margin-bottom:8px}
+.src-label{font-size:12px;color:var(--muted);margin-bottom:4px}
+#src-preview{display:block;width:100%;height:150px;object-fit:contain;background:#eceff2;border:1px solid var(--line);border-radius:8px}
+@media(max-height:820px){#src-preview{height:96px}}
+.switch-row{display:flex;align-items:center;gap:7px;margin-top:6px;font-size:13px;cursor:pointer}
+.switch-row input{accent-color:var(--accent)}
+.seg button:disabled{opacity:.4;cursor:default}
+input[type=range]:disabled{opacity:.45}
+#pane-text{margin-top:10px}
+#pane-text .chips{margin-bottom:2px}
 .tools-grid{display:grid;grid-template-columns:1fr 1fr;gap:0 26px}
 .tools-grid .row{margin-top:0}
 .tools-grid input[type=range]{margin-bottom:2px}
 .tool-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:6px}
-.font-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:5px;margin-top:4px}
-.font-btn{border:1px solid var(--line);background:#fafbfc;border-radius:8px;padding:5px 3px;font-size:13px;cursor:pointer;color:var(--ink);line-height:1.2}
-.font-btn.active{border-color:var(--accent);background:var(--accent-soft);color:var(--accent)}
 .two-col{display:grid;grid-template-columns:1fr 1fr;gap:14px;height:100%;align-items:start}
 .two-col .card{max-height:100%;overflow:auto}
 @media(max-width:900px){
@@ -91,7 +95,6 @@ input[type=range]{width:100%;accent-color:var(--accent);margin:2px 0}
 @media(max-width:620px){
   .tools-grid{grid-template-columns:1fr}
   .opt-grid{grid-template-columns:1fr}
-  .font-grid{grid-template-columns:repeat(3,1fr)}
 }
 </style>
 </head>
@@ -129,8 +132,11 @@ input[type=range]{width:100%;accent-color:var(--accent);margin:2px 0}
             <button class="chip" data-tpl="price">价签</button>
             <button class="chip" data-tpl="plate">门牌</button>
           </div>
-          <span class="cap" style="margin-top:10px">字体（本机字体，点击选择）</span>
-          <div class="font-grid" id="font-grid"></div>
+          <label class="field"><span>字体（下拉选择，自动读取本机字体）</span>
+            <select id="font-select"></select>
+          </label>
+          <input type="text" id="font-custom" placeholder="输入已安装字体名称，如 霞鹜文楷" hidden>
+          <p class="hint" id="font-hint" style="margin-top:4px"></p>
           <div id="tpl-fields"></div>
         </div>
       </section>
@@ -161,9 +167,19 @@ input[type=range]{width:100%;accent-color:var(--accent);margin:2px 0}
               <button data-v="none">关闭</button>
             </div>
           </div>
-          <div style="align-self:end">
-            <label class="check"><input type="checkbox" id="invert"> 反色</label>
+          <div>
+            <span class="cap">旋转</span>
+            <div class="seg" id="rotate">
+              <button data-v="0" class="active">0°</button>
+              <button data-v="90">90°</button>
+              <button data-v="180">180°</button>
+              <button data-v="270">270°</button>
+            </div>
           </div>
+        </div>
+        <div class="row" id="flips-row" style="justify-content:flex-start;gap:24px;margin-top:10px">
+          <label class="check"><input type="checkbox" id="fliph"> 水平翻转</label>
+          <label class="check"><input type="checkbox" id="flipv"> 垂直翻转</label>
         </div>
         <p class="hint" id="fit-info"></p>
       </section>
@@ -193,18 +209,9 @@ input[type=range]{width:100%;accent-color:var(--accent);margin:2px 0}
           <button class="btn secondary mini" id="auto-contrast">自动对比度</button>
           <button class="btn secondary mini" id="reset-img">重置图片处理</button>
         </div>
-        <div class="row"><span>旋转</span>
-          <div class="seg" id="rotate">
-            <button data-v="0" class="active">0°</button>
-            <button data-v="90">90°</button>
-            <button data-v="180">180°</button>
-            <button data-v="270">270°</button>
-          </div>
-        </div>
-        <div class="row">
-          <label class="check"><input type="checkbox" id="fliph"> 水平翻转</label>
-          <label class="check"><input type="checkbox" id="flipv"> 垂直翻转</label>
-          <label class="check"><input type="checkbox" id="gray"> 灰度预览</label>
+        <div class="row" style="justify-content:flex-start">
+          <label class="check"><input type="checkbox" id="invert"> 反色（黑白互换）</label>
+          <span class="hint" id="thr-hint" style="margin:0"></span>
         </div>
       </section>
     </div>
@@ -216,6 +223,7 @@ input[type=range]{width:100%;accent-color:var(--accent);margin:2px 0}
         <img id="src-preview" alt="原图预览">
       </div>
       <div class="preview-wrap"><canvas id="preview" width="250" height="122"></canvas></div>
+      <label class="switch-row"><input type="checkbox" id="gray"> 灰度预览<span class="hint" style="margin:0">仅看明暗，推送仍为黑白</span></label>
       <p class="hint" id="preview-note">预览就是实际发送的 1bpp 像素；推送后设备整屏刷新约 6 秒。</p>
       <div class="tool-actions">
         <button class="btn" id="push">推送到屏幕</button>
@@ -271,24 +279,15 @@ input[type=range]{width:100%;accent-color:var(--accent);margin:2px 0}
 <script>
 const W = 250, H = 122, STRIDE = 32;
 const FONT_LIST = [
-  { name: '微软雅黑', css: '"Microsoft YaHei","PingFang SC","Noto Sans CJK SC",sans-serif' },
-  { name: '宋体', css: 'SimSun,"Songti SC","Noto Serif CJK SC",serif' },
-  { name: '黑体', css: 'SimHei,"Heiti SC","Noto Sans CJK SC",sans-serif' },
-  { name: '楷体', css: 'KaiTi,"Kaiti SC",STKaiti,serif' },
-  { name: '仿宋', css: 'FangSong,"FangSong SC",STFangsong,serif' },
-  { name: '等线', css: 'DengXian,"DengXian SC",sans-serif' },
-  { name: '幼圆', css: 'YouYuan,"YouYuan SC",sans-serif' },
-  { name: 'Arial', css: 'Arial,Helvetica,sans-serif' },
-  { name: 'Times', css: '"Times New Roman",Times,serif' },
-  { name: 'Georgia', css: 'Georgia,"Times New Roman",serif' },
-  { name: 'Consolas', css: 'Consolas,"Courier New",monospace' },
+  'Microsoft YaHei', '宋体', '黑体', '楷体', '仿宋', '等线', '幼圆',
+  'Arial', 'Times New Roman', 'Georgia', 'Consolas',
 ];
 const $ = (s) => document.querySelector(s);
 
 const state = {
   mode: 'image',
   template: 'big',
-  font: 0,
+  fontName: 'Microsoft YaHei',
   orient: 'land',
   fit: 'contain',
   threshold: 128,
@@ -306,7 +305,16 @@ const state = {
   fitInfo: '',
   fields: {},
 };
-const font = () => FONT_LIST[state.font].css;
+try {
+  const savedFont = localStorage.getItem('screenone.font');
+  if (savedFont) state.fontName = savedFont;
+} catch (e) {}
+
+const font = () => {
+  const n = (state.fontName || '').trim().replace(/"/g, '');
+  const fallback = '"Microsoft YaHei","PingFang SC","Noto Sans CJK SC",sans-serif';
+  return n && n.toLowerCase() !== 'microsoft yahei' ? `"${n}",${fallback}` : fallback;
+};
 let lastBits = null;
 
 /* ---------- 模板 ---------- */
@@ -787,6 +795,7 @@ document.querySelectorAll('[data-mode]').forEach((b) => {
     $('#pane-text').hidden = state.mode !== 'text';
     $('#fit-row').hidden = state.mode !== 'image';
     $('#dither-row').hidden = state.mode !== 'image';
+    $('#flips-row').hidden = state.mode !== 'image';
     $('#image-tools').hidden = state.mode !== 'image';
     $('#src-box').hidden = state.mode !== 'image' || !state.img;
     updatePreview();
@@ -851,7 +860,18 @@ document.querySelectorAll('#rotate button').forEach((b) => {
 });
 $('#fliph').addEventListener('change', (e) => { state.flipH = e.target.checked; updatePreview(); });
 $('#flipv').addEventListener('change', (e) => { state.flipV = e.target.checked; updatePreview(); });
-$('#gray').addEventListener('change', (e) => { state.gray = e.target.checked; updatePreview(); });
+$('#gray').addEventListener('change', (e) => {
+  state.gray = e.target.checked;
+  syncGrayLock();
+  updatePreview();
+});
+
+function syncGrayLock() {
+  const on = state.gray;
+  document.querySelectorAll('#dither button').forEach((b) => { b.disabled = on; });
+  $('#thr').disabled = on;
+  $('#thr-hint').textContent = on ? '灰度预览时不参与计算' : '';
+}
 
 $('#reset-img').addEventListener('click', () => {
   state.brightness = 0; state.contrast = 1; state.gamma = 1;
@@ -924,19 +944,92 @@ $('#auto-contrast').addEventListener('click', () => {
 
 $('#dev-refresh').addEventListener('click', refreshStatus);
 
-const fontGrid = $('#font-grid');
-FONT_LIST.forEach((f, i) => {
-  const b = document.createElement('button');
-  b.type = 'button';
-  b.className = 'font-btn' + (i === state.font ? ' active' : '');
-  b.style.fontFamily = f.css;
-  b.textContent = f.name + ' 永';
-  b.addEventListener('click', () => {
-    state.font = i;
-    fontGrid.querySelectorAll('.font-btn').forEach((x) => x.classList.toggle('active', x === b));
-    updatePreview();
-  });
-  fontGrid.appendChild(b);
+const fontSel = $('#font-select');
+const fontHint = $('#font-hint');
+const fontCustom = $('#font-custom');
+const CUSTOM = '__custom__';
+let fontsTried = false;
+let extraFonts = [];
+try { extraFonts = JSON.parse(localStorage.getItem('screenone.fonts') || '[]'); } catch (e) {}
+function saveExtraFonts() {
+  try { localStorage.setItem('screenone.fonts', JSON.stringify(extraFonts)); } catch (e) {}
+}
+
+function fillFontOptions(names) {
+  const cur = state.fontName;
+  const list = names.slice();
+  for (const n of extraFonts) if (!list.includes(n)) list.push(n);
+  if (cur && !list.includes(cur)) list.unshift(cur);
+  fontSel.innerHTML = '';
+  for (const name of list) {
+    const o = document.createElement('option');
+    o.value = name;
+    o.textContent = name;
+    fontSel.appendChild(o);
+  }
+  const o = document.createElement('option');
+  o.value = CUSTOM;
+  o.textContent = '自定义字体…';
+  fontSel.appendChild(o);
+  fontSel.value = cur;
+}
+
+function showCustom(on) {
+  fontCustom.hidden = !on;
+  if (on) {
+    fontCustom.value = state.fontName;
+    fontCustom.focus();
+  }
+}
+
+async function loadLocalFonts() {
+  if (fontsTried) return;
+  fontsTried = true;
+  if (!('queryLocalFonts' in window)) {
+    fontHint.textContent = window.isSecureContext
+      ? '此浏览器不支持读取本机字体列表；可选“自定义字体”输入。'
+      : '通过 HTTP 访问时浏览器不提供字体列表；请选“自定义字体”输入已安装的字体名称（会记住）。';
+    return;
+  }
+  fontHint.textContent = '正在读取本机字体…';
+  try {
+    const fonts = await window.queryLocalFonts();
+    const families = [...new Set(fonts.map((f) => f.family))].sort((a, b) => a.localeCompare(b, 'zh'));
+    if (families.length) {
+      fillFontOptions(families);
+      fontHint.textContent = `已读取 ${families.length} 个本机字体（若下拉列表未更新，请再点一次）`;
+    } else {
+      fontHint.textContent = '未读取到本机字体，仅显示常用字体与自定义输入。';
+    }
+  } catch (e) {
+    fontHint.textContent = '未授权读取本机字体；可再点一次下拉框重试，或选“自定义字体”输入。';
+  }
+}
+
+fillFontOptions(FONT_LIST);
+fontSel.addEventListener('focus', loadLocalFonts);
+fontSel.addEventListener('pointerdown', loadLocalFonts);
+fontSel.addEventListener('change', () => {
+  if (fontSel.value === CUSTOM) { showCustom(true); return; }
+  showCustom(false);
+  state.fontName = fontSel.value;
+  try { localStorage.setItem('screenone.font', state.fontName); } catch (e) {}
+  updatePreview();
+});
+fontCustom.addEventListener('input', () => {
+  const v = fontCustom.value.trim();
+  if (!v) return;
+  state.fontName = v;
+  if (!extraFonts.includes(v)) { extraFonts.push(v); saveExtraFonts(); }
+  if (![...fontSel.options].some((o) => o.value === v)) {
+    const o = document.createElement('option');
+    o.value = v;
+    o.textContent = v;
+    fontSel.insertBefore(o, fontSel.lastElementChild);
+  }
+  fontSel.value = v;
+  try { localStorage.setItem('screenone.font', v); } catch (e) {}
+  updatePreview();
 });
 
 const drop = $('#drop');
@@ -981,6 +1074,7 @@ function loadFile(file) {
 }
 
 renderFields();
+syncGrayLock();
 updatePreview();
 refreshStatus();
 setInterval(refreshStatus, 5000);
