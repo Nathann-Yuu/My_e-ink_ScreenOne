@@ -48,6 +48,13 @@ int16_t epd_gfx_utf8_string(int16_t x, int16_t y, const char *text,
                             uint8_t color, uint8_t bg, uint8_t scale);
 int16_t epd_gfx_utf8_width(const char *text, uint8_t scale);
 
+/* 汉字与 ASCII 分开缩放：日期行数字用 ascii_scale=2 配 16 px 汉字。 */
+int16_t epd_gfx_utf8_string_scaled(int16_t x, int16_t y, const char *text,
+                                   uint8_t color, uint8_t bg,
+                                   uint8_t ascii_scale, uint8_t cjk_scale);
+int16_t epd_gfx_utf8_width_scaled(const char *text, uint8_t ascii_scale,
+                                  uint8_t cjk_scale);
+
 /* 刷新接口：flush=整屏（约 6.2 s），flush_partial=局部（约 0.52 s），
  * flush_base=建立局刷基准（双 bank + 整屏刷新）。 */
 void epd_gfx_flush(void);

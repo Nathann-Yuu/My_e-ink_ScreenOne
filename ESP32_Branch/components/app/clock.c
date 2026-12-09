@@ -6,7 +6,7 @@
  * - clock_start() 画整页并做 baseline（双 bank + 全刷，约 6.2 s）；
  * - 显示到秒，每秒局部刷新一次（局部 LUT + 0xC7，约 0.5 s）；
  * - 内容固定不偏移，避免日期/时间周期性左右跳动；
- * - 每 10 分钟做一次全刷清除残影。
+ * - 每 5 分钟做一次全刷清除残影。
  */
 #include "clock.h"
 
@@ -19,17 +19,149 @@
 #include "lunar.h"
 #include "wifi_prov.h"
 
-#define CLOCK_FULL_REFRESH_SEC (10U * 60U)
+#include "nvs.h"
+
+#define CLOCK_FULL_REFRESH_SEC (5U * 60U)
 #define TIME_VALID_THRESHOLD 1700000000LL /* 2023-11，SNTP 未对时前不启动 */
+#define CLOCK_NVS_NAMESPACE "clock_cfg"
+#define CLOCK_NVS_FONT_KEY "font"
+
+#define SEG_W 30
+#define SEG_H 46
+#define SEG_GAP 4
 
 static bool s_running;
 static int s_last_sec = -1;
 static time_t s_last_full;
 static uint32_t s_ticks;
+static clock_font_t s_font = CLOCK_FONT_CLASSIC;
+static bool s_font_loaded;
 
 static const char *const s_weekdays[] = {
     "日", "一", "二", "三", "四", "五", "六",
 };
+
+/* 七段数码管段表：bit0=A 上、1=B 右上、2=C 右下、3=D 下、
+ * 4=E 左下、5=F 左上、6=G 中。 */
+static const uint8_t s_seg_map[10] = {
+    0x3F, 0x06, 0x5B, 0x4F, 0x66, 0x6D, 0x7D, 0x07, 0x7F, 0x6F,
+};
+
+static int16_t clock_time_width(const char *text, clock_font_t font)
+{
+    if (font == CLOCK_FONT_CLASSIC) {
+        return (int16_t)(strlen(text) * 6 * 5);
+    }
+
+    int16_t width = 0;
+    int count = 0;
+
+    for (const char *p = text; *p != '\0'; p++) {
+        width = (int16_t)(width + ((*p == ':') ? 12 : SEG_W));
+        count++;
+    }
+    if (count > 1) {
+        width = (int16_t)(width + (count - 1) * SEG_GAP);
+    }
+    return width;
+}
+
+/* 一条横段：两端沿 45° 收窄，模拟数码管笔画的斜切端头。 */
+static void clock_seg_h(int16_t left, int16_t center_y, int16_t right,
+                        uint8_t thickness)
+{
+    int16_t half = (int16_t)(thickness / 2);
+
+    for (int16_t d = -half; d <= half; d++) {
+        int16_t inset = (d < 0) ? (int16_t)-d : d;
+        int16_t x0 = (int16_t)(left + inset);
+        int16_t x1 = (int16_t)(right - inset);
+
+        if (x1 >= x0) {
+            epd_gfx_hline(x0, (int16_t)(center_y + d),
+                          (int16_t)(x1 - x0 + 1), EPD_COLOR_BLACK);
+        }
+    }
+}
+
+/* 一条竖段：上下两端同样 45° 收窄。 */
+static void clock_seg_v(int16_t center_x, int16_t top, int16_t bottom,
+                        uint8_t thickness)
+{
+    int16_t half = (int16_t)(thickness / 2);
+
+    for (int16_t d = -half; d <= half; d++) {
+        int16_t inset = (d < 0) ? (int16_t)-d : d;
+        int16_t y0 = (int16_t)(top + inset);
+        int16_t y1 = (int16_t)(bottom - inset);
+
+        if (y1 >= y0) {
+            epd_gfx_vline((int16_t)(center_x + d), y0,
+                          (int16_t)(y1 - y0 + 1), EPD_COLOR_BLACK);
+        }
+    }
+}
+
+static void clock_time_segment(int16_t x, int16_t y, const char *text,
+                               uint8_t thickness)
+{
+    int16_t cx = x;
+    int16_t half = SEG_H / 2;
+    int16_t xa = (int16_t)(thickness / 2);
+    int16_t xb = (int16_t)(SEG_W - 1 - thickness / 2);
+    int16_t yt = (int16_t)(thickness / 2);
+    int16_t ym = (int16_t)half;
+    int16_t yb = (int16_t)(SEG_H - 1 - thickness / 2);
+
+    for (const char *p = text; *p != '\0'; p++) {
+        if (*p == ':') {
+            int16_t dx = (int16_t)(cx + (12 - thickness) / 2);
+
+            epd_gfx_fill_rect(dx, (int16_t)(y + 13), thickness, thickness,
+                              EPD_COLOR_BLACK);
+            epd_gfx_fill_rect(dx, (int16_t)(y + SEG_H - 13 - thickness),
+                              thickness, thickness, EPD_COLOR_BLACK);
+            cx = (int16_t)(cx + 12 + SEG_GAP);
+            continue;
+        }
+        if (*p < '0' || *p > '9') {
+            cx = (int16_t)(cx + SEG_W + SEG_GAP);
+            continue;
+        }
+
+        uint8_t seg = s_seg_map[*p - '0'];
+
+        if (seg & 0x01) { /* A */
+            clock_seg_h((int16_t)(cx + xa), (int16_t)(y + yt),
+                        (int16_t)(cx + xb), thickness);
+        }
+        if (seg & 0x02) { /* B */
+            clock_seg_v((int16_t)(cx + xb), (int16_t)(y + yt),
+                        (int16_t)(y + ym - thickness / 2), thickness);
+        }
+        if (seg & 0x04) { /* C */
+            clock_seg_v((int16_t)(cx + xb), (int16_t)(y + ym + thickness / 2),
+                        (int16_t)(y + yb), thickness);
+        }
+        if (seg & 0x08) { /* D */
+            clock_seg_h((int16_t)(cx + xa), (int16_t)(y + yb),
+                        (int16_t)(cx + xb), thickness);
+        }
+        if (seg & 0x10) { /* E */
+            clock_seg_v((int16_t)(cx + xa), (int16_t)(y + ym + thickness / 2),
+                        (int16_t)(y + yb), thickness);
+        }
+        if (seg & 0x20) { /* F */
+            clock_seg_v((int16_t)(cx + xa), (int16_t)(y + yt),
+                        (int16_t)(y + ym - thickness / 2), thickness);
+        }
+        if (seg & 0x40) { /* G */
+            clock_seg_h((int16_t)(cx + xa), (int16_t)(y + ym),
+                        (int16_t)(cx + xb), thickness);
+        }
+        cx = (int16_t)(cx + SEG_W + SEG_GAP);
+    }
+}
 
 static void clock_draw(const struct tm *tm)
 {
@@ -44,16 +176,21 @@ static void clock_draw(const struct tm *tm)
 
     snprintf(text, sizeof(text), "%02d:%02d:%02d",
              tm->tm_hour, tm->tm_min, tm->tm_sec);
-    int16_t text_w = (int16_t)strlen(text) * 6 * 5;
-    epd_gfx_string((int16_t)((w - text_w) / 2), 17, text,
-                   EPD_COLOR_BLACK, EPD_GFX_TRANSPARENT, 5);
+    int16_t text_w = clock_time_width(text, s_font);
+    if (s_font == CLOCK_FONT_CLASSIC) {
+        epd_gfx_string((int16_t)((w - text_w) / 2), 17, text,
+                       EPD_COLOR_BLACK, EPD_GFX_TRANSPARENT, 5);
+    } else {
+        clock_time_segment((int16_t)((w - text_w) / 2), 14, text,
+                           (s_font == CLOCK_FONT_SEGMENT) ? 6 : 4);
+    }
 
     snprintf(date, sizeof(date), "%04d年%02d月%02d日 星期%s",
              tm->tm_year + 1900, tm->tm_mon + 1, tm->tm_mday,
              s_weekdays[tm->tm_wday % 7]);
-    int16_t date_w = epd_gfx_utf8_width(date, 1);
-    epd_gfx_utf8_string((int16_t)((w - date_w) / 2), 63, date,
-                        EPD_COLOR_BLACK, EPD_GFX_TRANSPARENT, 1);
+    int16_t date_w = epd_gfx_utf8_width_scaled(date, 2, 1);
+    epd_gfx_utf8_string_scaled((int16_t)((w - date_w) / 2), 66, date,
+                               EPD_COLOR_BLACK, EPD_GFX_TRANSPARENT, 2, 1);
 
     lunar_date_t ld;
     if (lunar_from_solar(tm->tm_year + 1900, tm->tm_mon + 1, tm->tm_mday, &ld)) {
@@ -75,10 +212,28 @@ static void clock_draw(const struct tm *tm)
                    EPD_COLOR_BLACK, EPD_GFX_TRANSPARENT, 1);
 }
 
+static void clock_font_load(void)
+{
+    nvs_handle_t handle;
+    uint8_t value;
+
+    s_font_loaded = true;
+    if (nvs_open(CLOCK_NVS_NAMESPACE, NVS_READONLY, &handle) != ESP_OK) {
+        return;
+    }
+    if (nvs_get_u8(handle, CLOCK_NVS_FONT_KEY, &value) == ESP_OK &&
+        value < CLOCK_FONT_COUNT) {
+        s_font = (clock_font_t)value;
+    }
+    nvs_close(handle);
+}
+
 void clock_start(void)
 {
     time_t now = time(NULL);
     struct tm tm;
+
+    clock_font_load();
 
     if (now <= (time_t)TIME_VALID_THRESHOLD) {
         return;
@@ -169,4 +324,65 @@ void clock_stop(void)
 uint32_t clock_ticks(void)
 {
     return s_ticks;
+}
+
+clock_font_t clock_font(void)
+{
+    if (!s_font_loaded) {
+        clock_font_load();
+    }
+    return s_font;
+}
+
+const char *clock_font_name(clock_font_t font)
+{
+    switch (font) {
+    case CLOCK_FONT_SEGMENT:
+        return "segment";
+    case CLOCK_FONT_SEGMENT_THIN:
+        return "thin";
+    default:
+        return "classic";
+    }
+}
+
+esp_err_t clock_set_font(clock_font_t font)
+{
+    if ((unsigned)font >= (unsigned)CLOCK_FONT_COUNT) {
+        return ESP_ERR_INVALID_ARG;
+    }
+
+    nvs_handle_t handle;
+    esp_err_t err = nvs_open(CLOCK_NVS_NAMESPACE, NVS_READWRITE, &handle);
+
+    if (err != ESP_OK) {
+        return err;
+    }
+    err = nvs_set_u8(handle, CLOCK_NVS_FONT_KEY, (uint8_t)font);
+    if (err == ESP_OK) {
+        err = nvs_commit(handle);
+    }
+    nvs_close(handle);
+    if (err != ESP_OK) {
+        return err;
+    }
+
+    s_font = font;
+
+    /* 时钟正在走时：立即按新字体重画并重建局刷基准（全刷约 6.2 s）。 */
+    if (s_running) {
+        time_t now = time(NULL);
+        struct tm tm;
+
+        if (now > (time_t)TIME_VALID_THRESHOLD) {
+            localtime_r(&now, &tm);
+            epd_gfx_lock();
+            clock_draw(&tm);
+            epd_gfx_flush_base();
+            epd_gfx_unlock();
+            s_last_sec = tm.tm_hour * 3600 + tm.tm_min * 60 + tm.tm_sec;
+            s_last_full = now;
+        }
+    }
+    return ESP_OK;
 }

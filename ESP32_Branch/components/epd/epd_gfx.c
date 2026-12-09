@@ -482,6 +482,79 @@ int16_t epd_gfx_utf8_width(const char *text, uint8_t scale)
 }
 
 /**
+ * @brief 汉字与 ASCII 使用不同缩放的 UTF-8 绘制。
+ *
+ * 日期行里阿拉伯数字用 scale 2（约 14 px 高）配 16 px 汉字，
+ * 避免数字明显小于“年月日”等汉字。
+ */
+int16_t epd_gfx_utf8_string_scaled(int16_t x, int16_t y, const char *text,
+                                   uint8_t color, uint8_t bg,
+                                   uint8_t ascii_scale, uint8_t cjk_scale)
+{
+    int16_t cursor_x = x;
+    int16_t ascii_yoff;
+
+    if (ascii_scale == 0U || cjk_scale == 0U || text == NULL) {
+        return 0;
+    }
+
+    /* ASCII 字形实际是 7 行（EPD_FONT_HEIGHT 含 1 行下伸空间），
+     * 按汉字行的高度垂直居中。 */
+    ascii_yoff = (int16_t)((EPD_CNFONT_HEIGHT * cjk_scale -
+                            (EPD_FONT_HEIGHT - 1U) * ascii_scale) / 2);
+
+    while (*text != '\0') {
+        uint32_t cp = utf8_next(&text);
+
+        if (cp == '\n') {
+            cursor_x = (int16_t)(cursor_x + EPD_GFX_CELL_WIDTH * cjk_scale);
+        } else if (cp < 0x80U) {
+            epd_gfx_char(cursor_x, (int16_t)(y + ascii_yoff), (char)cp,
+                         color, bg, ascii_scale);
+            cursor_x = (int16_t)(cursor_x +
+                                 EPD_GFX_CELL_WIDTH * ascii_scale);
+        } else {
+            const uint8_t *glyph = epd_cnfont_lookup(cp);
+
+            if (glyph != NULL) {
+                epd_gfx_cn_glyph(cursor_x, y, glyph, color, bg, cjk_scale);
+            } else {
+                epd_gfx_char(cursor_x, (int16_t)(y + ascii_yoff), '?',
+                             color, bg, ascii_scale);
+            }
+            cursor_x = (int16_t)(cursor_x + EPD_CNFONT_WIDTH * cjk_scale);
+        }
+    }
+
+    return (int16_t)(cursor_x - x);
+}
+
+/**
+ * @brief 计算混合缩放字符串的绘制宽度，不画。
+ */
+int16_t epd_gfx_utf8_width_scaled(const char *text, uint8_t ascii_scale,
+                                  uint8_t cjk_scale)
+{
+    int16_t width = 0;
+    const char *p = text;
+
+    if (text == NULL || ascii_scale == 0U || cjk_scale == 0U) {
+        return 0;
+    }
+
+    while (*p != '\0') {
+        uint32_t cp = utf8_next(&p);
+
+        width = (int16_t)(width +
+                          ((cp < 0x80U)
+                               ? EPD_GFX_CELL_WIDTH * ascii_scale
+                               : EPD_CNFONT_WIDTH * cjk_scale));
+    }
+
+    return width;
+}
+
+/**
  * @brief 反转整个 framebuffer（不刷新）。
  */
 void epd_gfx_invert(void)

@@ -149,6 +149,37 @@ static esp_err_t control_post(httpd_req_t *req)
     return httpd_resp_sendstr(req, "{\"ok\":true}");
 }
 
+static esp_err_t font_post(httpd_req_t *req)
+{
+    char body[64];
+    clock_font_t font;
+
+    if (read_body(req, body, sizeof(body)) < 0) {
+        return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "bad body");
+    }
+
+    if (strstr(body, "font=segment") != NULL) {
+        font = CLOCK_FONT_SEGMENT;
+    } else if (strstr(body, "font=thin") != NULL) {
+        font = CLOCK_FONT_SEGMENT_THIN;
+    } else if (strstr(body, "font=classic") != NULL) {
+        font = CLOCK_FONT_CLASSIC;
+    } else {
+        return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST,
+                                   "unknown font");
+    }
+
+    esp_err_t err = clock_set_font(font);
+    if (err != ESP_OK) {
+        return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR,
+                                   esp_err_to_name(err));
+    }
+
+    httpd_resp_set_type(req, "application/json");
+    httpd_resp_set_hdr(req, "Connection", "close");
+    return httpd_resp_sendstr(req, "{\"ok\":true}");
+}
+
 static esp_err_t api_status_get(httpd_req_t *req)
 {
     char timebuf[24] = "--";
@@ -166,13 +197,14 @@ static esp_err_t api_status_get(httpd_req_t *req)
     char json[384];
     snprintf(json, sizeof(json),
              "{\"manual\":%s,\"clock\":%s,\"ticks\":%u,\"wifi\":\"%s\","
-             "\"time\":\"%s\",\"ip\":\"%s\","
+             "\"time\":\"%s\",\"ip\":\"%s\",\"font\":\"%s\","
              "\"mac\":\"%02X:%02X:%02X:%02X:%02X:%02X\","
              "\"heap\":%u,\"uptime\":%u}",
              app_manual_mode() ? "true" : "false",
              clock_running() ? "true" : "false",
              (unsigned)clock_ticks(),
              wifi_prov_state_str(wifi_prov_state()), timebuf, wifi_prov_ip(),
+             clock_font_name(clock_font()),
              mac[0], mac[1], mac[2], mac[3], mac[4], mac[5],
              (unsigned)esp_get_free_heap_size(),
              (unsigned)(esp_timer_get_time() / 1000000));
@@ -200,6 +232,9 @@ esp_err_t app_http_start(void)
     static const httpd_uri_t uri_status = {
         .uri = "/api/status", .method = HTTP_GET, .handler = api_status_get,
     };
+    static const httpd_uri_t uri_font = {
+        .uri = "/api/font", .method = HTTP_POST, .handler = font_post,
+    };
 
     esp_err_t err = httpd_register_uri_handler(server, &uri_push);
     if (err == ESP_OK) {
@@ -207,6 +242,9 @@ esp_err_t app_http_start(void)
     }
     if (err == ESP_OK) {
         err = httpd_register_uri_handler(server, &uri_status);
+    }
+    if (err == ESP_OK) {
+        err = httpd_register_uri_handler(server, &uri_font);
     }
     if (err == ESP_OK) {
         ESP_LOGI(TAG, "display API ready");

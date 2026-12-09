@@ -99,14 +99,19 @@ Wi-Fi 获取 IP 后启动 SNTP（`ntp.tencent.com` / `cn.pool.ntp.org` /
 `NTP : waiting for time`。时间有效后切换到时钟页：
 
 - 大字显示 `HH:MM:SS`，下方为 `YYYY年MM月DD日 星期X` 和 `农历X月XX`
-- 数字与汉字在同一行内垂直居中（ASCII 在 16 像素汉字行中下移 4 像素）
+- 日期行的阿拉伯数字用 2 倍点阵（约 14 px 高），与 16 px 的“年月日”汉字匹配
 - 每秒局部刷新（约 0.5 s），内容固定居中，不做周期性像素偏移
 - 每秒只重写时间文字所在的原生窗口 RAM，日期/农历保持不动；每分钟做一次
   整屏局刷，刷新日期/农历区域
-- 每 10 分钟整屏刷新一次清除残影
+- 每 5 分钟整屏刷新一次清除残影
 - 每秒局刷会带动静止黑框边缘出现轻微 1 Hz 抖动；`0x3C` 试过
   0x03/0x33/0x80 均不能消除。当前按使用需求保留秒数接受该抖动，
   若需画面完全静止可改为每分钟刷新
+- 底部右侧显示当前 STA IP
+- 大号时间有三种数字字体：默认像素、七段数码管（粗/细，笔画端头 45°
+  斜切），在网页「显示控制 → 时钟数字字体」切换；选择写入 NVS
+  （`clock_cfg`），重启保持，切换时整屏刷新约 6 秒。日期和农历仍使用
+  内置 16x16 汉字子集
 
 农历转换覆盖 1900–2099 年，数据表由 `Tools/mklunar.py` 生成并逐日校验；
 汉字点阵子集由 `Tools/mkfont.py` 生成，新增农历用字时重新运行即可。
@@ -164,7 +169,8 @@ Wi-Fi 获取 IP 后启动 SNTP（`ntp.tencent.com` / `cn.pool.ntp.org` /
 |---|---|---|
 | POST | `/api/push` | 3904 字节 1bpp 位图，整屏刷新 |
 | POST | `/api/control` | `action=partial\|refresh\|invert\|clear\|test\|clock` |
-| GET | `/api/status` | JSON：manual/clock/ticks/wifi/time/ip/mac/heap/uptime |
+| GET | `/api/status` | JSON：manual/clock/ticks/wifi/time/ip/font/mac/heap/uptime |
+| POST | `/api/font` | 表单 `font=classic\|segment\|thin`，切换时钟数字字体 |
 | GET | `/saved` | JSON：已保存网络列表及当前是否在使用 |
 | POST | `/forget` | 表单 `ssid=...`，从已保存列表删除 |
 

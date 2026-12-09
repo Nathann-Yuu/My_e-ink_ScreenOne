@@ -276,6 +276,12 @@ input[type=range]:disabled{opacity:.45}
 
       <section class="block">
         <h2>显示控制</h2>
+        <span class="cap">时钟数字字体</span>
+        <div class="chips" id="clock-fonts" style="margin-bottom:9px">
+          <button type="button" class="chip active" data-font="classic">默认像素</button>
+          <button type="button" class="chip" data-font="segment">数码管</button>
+          <button type="button" class="chip" data-font="thin">细数码</button>
+        </div>
         <div class="mini-grid">
           <button class="btn secondary mini" data-action="partial">局刷当前画面</button>
           <button class="btn secondary mini" data-action="refresh">整屏刷新</button>
@@ -285,7 +291,7 @@ input[type=range]:disabled{opacity:.45}
           <button class="btn secondary mini" data-action="clock">回到时钟页</button>
         </div>
         <div class="status" id="ctl-status"></div>
-        <p class="hint">推送后时钟暂停；局刷约 0.5 秒，整屏约 6 秒。画面完全不动时先用测试图案查接线。</p>
+        <p class="hint">推送后时钟暂停；局刷约 0.5 秒，整屏约 6 秒。切换数字字体会整屏刷新一次；日期和农历使用内置 16x16 字库，不随此项变化。</p>
       </section>
     </div>
   </div>
@@ -917,6 +923,32 @@ document.querySelectorAll('[data-action]').forEach((b) => {
   b.addEventListener('click', () => control(b.dataset.action));
 });
 
+/* ---------- 时钟字体 ---------- */
+function setClockFontChips(name) {
+  document.querySelectorAll('#clock-fonts .chip').forEach((b) => {
+    b.classList.toggle('active', b.dataset.font === name);
+  });
+}
+
+document.querySelectorAll('#clock-fonts .chip').forEach((b) => {
+  b.addEventListener('click', async () => {
+    const st = $('#ctl-status');
+    st.textContent = '正在切换字体…整屏刷新约 6 秒';
+    try {
+      const r = await fetch('/api/font', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: 'font=' + b.dataset.font,
+      });
+      if (!r.ok) throw new Error(await r.text());
+      setClockFontChips(b.dataset.font);
+      st.textContent = '字体已切换';
+    } catch (e) {
+      st.textContent = '切换失败：' + e.message;
+    }
+  });
+});
+
 /* ---------- 状态 ---------- */
 const WIFI_TEXT = {
   idle: '未配置 Wi-Fi', connecting: '正在连接', connected: '已连接', failed: '连接失败',
@@ -950,6 +982,7 @@ async function refreshStatus() {
     $('#d-heap').textContent = Math.round(j.heap / 1024) + ' KB';
     $('#d-uptime').textContent = fmtUptime(j.uptime);
     $('#badge').title = `局刷 ${j.ticks} 次`;
+    setClockFontChips(j.font);
   } catch (e) {
     const badge = $('#badge');
     badge.textContent = e.name === 'AbortError' ? '设备忙…' : '设备离线';
