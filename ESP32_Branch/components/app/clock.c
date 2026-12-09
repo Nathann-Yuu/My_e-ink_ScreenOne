@@ -17,6 +17,7 @@
 #include "epd.h"
 #include "epd_gfx.h"
 #include "lunar.h"
+#include "wifi_prov.h"
 
 #define CLOCK_FULL_REFRESH_SEC (10U * 60U)
 #define TIME_VALID_THRESHOLD 1700000000LL /* 2023-11，SNTP 未对时前不启动 */
@@ -65,6 +66,13 @@ static void clock_draw(const struct tm *tm)
     int16_t lunar_w = epd_gfx_utf8_width(lunar, 1);
     epd_gfx_utf8_string((int16_t)((w - lunar_w) / 2), 88, lunar,
                         EPD_COLOR_BLACK, EPD_GFX_TRANSPARENT, 1);
+
+    /* 底部右侧小字显示当前 IP，方便在同一局域网里直接打开控制台。 */
+    char ip_line[24];
+    snprintf(ip_line, sizeof(ip_line), "IP %s", wifi_prov_ip());
+    int16_t ip_w = (int16_t)strlen(ip_line) * 6;
+    epd_gfx_string((int16_t)(w - ip_w - 6), (int16_t)(h - 14), ip_line,
+                   EPD_COLOR_BLACK, EPD_GFX_TRANSPARENT, 1);
 }
 
 void clock_start(void)

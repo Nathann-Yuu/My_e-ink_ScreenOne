@@ -39,10 +39,10 @@ def render_glyph(font, ch: str) -> bytes:
     draw = ImageDraw.Draw(img)
     bbox = font.getbbox(ch)
     w = bbox[2] - bbox[0]
-    h = bbox[3] - bbox[1]
+    # 水平按墨迹居中，垂直保持字体自身的基线位置。若每个字都按自己的
+    # 墨迹框垂直居中，“一”“二”这类矮字会顶到格子顶部。
     ox = (CELL - w) // 2 - bbox[0]
-    oy = (CELL - h) // 2 - bbox[1]
-    draw.text((ox, oy), ch, font=font, fill=255)
+    draw.text((ox, 0), ch, font=font, fill=255)
 
     data = bytearray(GLYPH_BYTES)
     for y in range(CELL):

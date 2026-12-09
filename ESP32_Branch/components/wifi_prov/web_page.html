@@ -305,6 +305,11 @@ input[type=range]:disabled{opacity:.45}
       <button class="btn" id="connect" style="margin-top:12px">连接</button>
       <div class="status" id="net-status"></div>
       <p class="hint">通过设备热点 ScreenOne-XXXX 访问本页最稳定；切换网络后 STA IP 可能变化。</p>
+      <div class="block" style="margin-top:12px">
+        <span class="cap">已保存网络</span>
+        <div class="chips" id="saved-nets"></div>
+        <p class="hint">设备最多记住 8 个网络，启动或掉线后自动连接附近信号最强的已保存网络。点一下可删除。</p>
+      </div>
     </div>
     <div class="card">
       <h2>设备</h2>
@@ -989,10 +994,45 @@ $('#connect').addEventListener('click', async () => {
     });
     st.textContent = await r.text();
     refreshStatus();
+    refreshSaved();
   } catch (e) {
     st.textContent = '连接请求失败：' + e.message;
   }
 });
+
+/* 已保存网络：设备启动/掉线后从列表里挑信号最强的可见网络连接。 */
+async function refreshSaved() {
+  const box = $('#saved-nets');
+  try {
+    const list = await (await fetch('/saved', { cache: 'no-store' })).json();
+    box.innerHTML = '';
+    if (!list.length) {
+      box.innerHTML = '<span class="hint">还没有保存的网络</span>';
+      return;
+    }
+    for (const n of list) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'chip' + (n.current ? ' active' : '');
+      b.textContent = n.ssid + (n.current ? ' · 当前' : '');
+      b.title = '点击删除 ' + n.ssid;
+      b.addEventListener('click', async () => {
+        if (!confirm(`删除已保存的网络 “${n.ssid}”？`)) return;
+        try {
+          await fetch('/forget', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: 'ssid=' + encodeURIComponent(n.ssid),
+          });
+        } catch (e) {}
+        refreshSaved();
+      });
+      box.appendChild(b);
+    }
+  } catch (e) {
+    box.innerHTML = '<span class="hint">读取已保存网络失败</span>';
+  }
+}
 
 /* ---------- 交互 ---------- */
 document.querySelectorAll('.tab').forEach((b) => {
@@ -1393,6 +1433,7 @@ renderFields();
 syncControls();
 updatePreview();
 refreshStatus();
+refreshSaved();
 setInterval(refreshStatus, 5000);
 </script>
 </body>

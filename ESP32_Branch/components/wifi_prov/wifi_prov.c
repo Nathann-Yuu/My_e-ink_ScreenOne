@@ -29,6 +29,7 @@
 #include "esp_timer.h"
 #include "esp_wifi.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "linenoise/linenoise.h"
 #include "nvs.h"
@@ -39,6 +40,7 @@
 
 #define AP_PASSWORD "screenone"
 #define NVS_NAMESPACE "wifi_cfg"
+#define WIFI_MAX_NETS WIFI_PROV_MAX_NETS
 #define TIME_VALID_THRESHOLD 1600000000LL /* 2020-09；用于判断 SNTP 是否已对时 */
 #define PASSWORD_TIMEOUT_MS (180 * 1000)  /* 串口手输密码留足 3 分钟 */
 
@@ -50,13 +52,21 @@ extern const uint8_t web_page_html_end[] asm("_binary_web_page_html_end");
 
 static volatile wifi_prov_state_t s_state = WIFI_PROV_IDLE;
 static char s_ip[16] = "-";
-static bool s_has_creds;
 static char s_sta_ssid[33];
-static char s_sta_pass[65];
 static char s_ap_ssid[33];
 static httpd_handle_t s_httpd;
 static volatile bool s_scanning;
+static SemaphoreHandle_t s_scan_lock;
 static int (*s_clock_control)(int stop);
+
+/* 已保存网络：越靠前越优先（用户最近配过/切换过的网络在前）。 */
+typedef struct {
+    char ssid[33];
+    char pass[65];
+} wifi_cred_t;
+
+static wifi_cred_t s_nets[WIFI_MAX_NETS];
+static size_t s_net_count;
 
 /* 交互式配网：wifi 命令扫描后依次提示编号与密码。 */
 enum console_mode {
@@ -140,28 +150,64 @@ static size_t json_escape(char *dst, size_t cap, const char *src)
     return out;
 }
 
-static esp_err_t nvs_load(char *ssid, size_t ssid_len, char *pass, size_t pass_len)
+static bool cred_find(const char *ssid, size_t *index)
 {
-    nvs_handle_t handle;
-    esp_err_t err = nvs_open(NVS_NAMESPACE, NVS_READONLY, &handle);
-
-    if (err != ESP_OK) {
-        return err;
-    }
-
-    size_t len = ssid_len;
-    err = nvs_get_str(handle, "ssid", ssid, &len);
-    if (err == ESP_OK) {
-        len = pass_len;
-        if (nvs_get_str(handle, "pass", pass, &len) != ESP_OK) {
-            pass[0] = '\0';
+    for (size_t i = 0; i < s_net_count; i++) {
+        if (strcmp(s_nets[i].ssid, ssid) == 0) {
+            *index = i;
+            return true;
         }
     }
-    nvs_close(handle);
-    return err;
+    return false;
 }
 
-static esp_err_t nvs_save(const char *ssid, const char *pass)
+static void cred_move_to_front(size_t index)
+{
+    wifi_cred_t tmp = s_nets[index];
+
+    for (size_t i = index; i > 0; i--) {
+        s_nets[i] = s_nets[i - 1];
+    }
+    s_nets[0] = tmp;
+}
+
+/* 新网络插到最前；已存在的更新密码并提为最近使用；满了丢弃最久未用的。 */
+static void cred_upsert(const char *ssid, const char *pass)
+{
+    size_t index;
+
+    if (cred_find(ssid, &index)) {
+        strlcpy(s_nets[index].pass, pass, sizeof(s_nets[index].pass));
+        cred_move_to_front(index);
+        return;
+    }
+
+    if (s_net_count < WIFI_MAX_NETS) {
+        s_net_count++;
+    }
+    index = s_net_count - 1;
+    memset(&s_nets[index], 0, sizeof(s_nets[index]));
+    strlcpy(s_nets[index].ssid, ssid, sizeof(s_nets[index].ssid));
+    strlcpy(s_nets[index].pass, pass, sizeof(s_nets[index].pass));
+    cred_move_to_front(index);
+}
+
+static bool cred_forget(const char *ssid)
+{
+    size_t index;
+
+    if (!cred_find(ssid, &index)) {
+        return false;
+    }
+    for (size_t i = index + 1; i < s_net_count; i++) {
+        s_nets[i - 1] = s_nets[i];
+    }
+    s_net_count--;
+    memset(&s_nets[s_net_count], 0, sizeof(s_nets[0]));
+    return true;
+}
+
+static esp_err_t creds_save(void)
 {
     nvs_handle_t handle;
     esp_err_t err = nvs_open(NVS_NAMESPACE, NVS_READWRITE, &handle);
@@ -169,9 +215,29 @@ static esp_err_t nvs_save(const char *ssid, const char *pass)
     if (err != ESP_OK) {
         return err;
     }
-    err = nvs_set_str(handle, "ssid", ssid);
+
+    if (s_net_count == 0U) {
+        err = nvs_erase_key(handle, "list");
+        if (err == ESP_ERR_NVS_NOT_FOUND) {
+            err = ESP_OK;
+        }
+    } else {
+        err = nvs_set_blob(handle, "list", s_nets,
+                           s_net_count * sizeof(s_nets[0]));
+    }
+
+    /* 旧版单网络键在迁移后删除；否则全部忘记后下次启动又被迁移回来。 */
     if (err == ESP_OK) {
-        err = nvs_set_str(handle, "pass", pass);
+        esp_err_t e = nvs_erase_key(handle, "ssid");
+        if (e != ESP_OK && e != ESP_ERR_NVS_NOT_FOUND) {
+            err = e;
+        }
+    }
+    if (err == ESP_OK) {
+        esp_err_t e = nvs_erase_key(handle, "pass");
+        if (e != ESP_OK && e != ESP_ERR_NVS_NOT_FOUND) {
+            err = e;
+        }
     }
     if (err == ESP_OK) {
         err = nvs_commit(handle);
@@ -180,41 +246,92 @@ static esp_err_t nvs_save(const char *ssid, const char *pass)
     return err;
 }
 
+static void creds_load(void)
+{
+    nvs_handle_t handle;
+    s_net_count = 0;
+
+    if (nvs_open(NVS_NAMESPACE, NVS_READONLY, &handle) != ESP_OK) {
+        return;
+    }
+
+    size_t len = sizeof(s_nets);
+    esp_err_t err = nvs_get_blob(handle, "list", s_nets, &len);
+
+    if (err == ESP_OK) {
+        size_t count = len / sizeof(s_nets[0]);
+
+        s_net_count = (count > WIFI_MAX_NETS) ? WIFI_MAX_NETS : count;
+        nvs_close(handle);
+        return;
+    }
+
+    /* 旧固件只存一组 ssid/pass，首次升级时迁移进列表。 */
+    char ssid[33] = {0};
+    char pass[65] = {0};
+    size_t slen = sizeof(ssid);
+
+    if (nvs_get_str(handle, "ssid", ssid, &slen) == ESP_OK && ssid[0] != '\0') {
+        size_t plen = sizeof(pass);
+
+        if (nvs_get_str(handle, "pass", pass, &plen) != ESP_OK) {
+            pass[0] = '\0';
+        }
+        strlcpy(s_nets[0].ssid, ssid, sizeof(s_nets[0].ssid));
+        strlcpy(s_nets[0].pass, pass, sizeof(s_nets[0].pass));
+        s_net_count = 1;
+        nvs_close(handle);
+        creds_save();
+        return;
+    }
+
+    nvs_close(handle);
+}
+
 esp_err_t wifi_prov_scan(wifi_ap_record_t **records, uint16_t *count)
 {
     if (records == NULL || count == NULL) {
         return ESP_ERR_INVALID_ARG;
     }
 
-    wifi_scan_config_t scan = {0};
-    s_scanning = true;
-    esp_err_t err = esp_wifi_scan_start(&scan, true);
-    s_scanning = false;
-
-    if (err != ESP_OK) {
-        return err;
+    /* 网页/串口扫描与后台重连任务可能同时发起扫描，串行化避免抢结果。 */
+    if (s_scan_lock != NULL &&
+        xSemaphoreTake(s_scan_lock, pdMS_TO_TICKS(10000)) != pdTRUE) {
+        return ESP_ERR_TIMEOUT;
     }
 
+    wifi_ap_record_t *list = NULL;
     uint16_t number = 0;
+    esp_err_t err;
+
+    wifi_scan_config_t scan = {0};
+    s_scanning = true;
+    err = esp_wifi_scan_start(&scan, true);
+    s_scanning = false;
+    if (err != ESP_OK) {
+        goto out;
+    }
+
     err = esp_wifi_scan_get_ap_num(&number);
     if (err != ESP_OK) {
-        return err;
+        goto out;
     }
     if (number == 0) {
         *records = NULL;
         *count = 0;
-        return ESP_OK;
+        goto out;
     }
 
-    wifi_ap_record_t *list = calloc(number, sizeof(*list));
+    list = calloc(number, sizeof(*list));
     if (list == NULL) {
-        return ESP_ERR_NO_MEM;
+        err = ESP_ERR_NO_MEM;
+        goto out;
     }
 
     err = esp_wifi_scan_get_ap_records(&number, list);
     if (err != ESP_OK) {
         free(list);
-        return err;
+        goto out;
     }
 
     /* 同一 SSID 往往有多个 BSSID（mesh、多个路由节点），电脑/手机会合并
@@ -244,7 +361,37 @@ esp_err_t wifi_prov_scan(wifi_ap_record_t **records, uint16_t *count)
 
     *records = list;
     *count = number;
-    return ESP_OK;
+
+out:
+    if (s_scan_lock != NULL) {
+        xSemaphoreGive(s_scan_lock);
+    }
+    return err;
+}
+
+static esp_err_t sta_apply_and_connect(const char *ssid, const char *pass)
+{
+    wifi_config_t cfg = {0};
+
+    memcpy(cfg.sta.ssid, ssid, strlen(ssid));
+    memcpy(cfg.sta.password, pass, strlen(pass));
+    cfg.sta.threshold.authmode = pass[0] ? WIFI_AUTH_WPA_PSK
+                                         : WIFI_AUTH_OPEN;
+    cfg.sta.sae_pwe_h2e = WPA3_SAE_PWE_BOTH;
+
+    esp_err_t err = esp_wifi_set_config(WIFI_IF_STA, &cfg);
+    if (err != ESP_OK) {
+        return err;
+    }
+
+    strlcpy(s_sta_ssid, ssid, sizeof(s_sta_ssid));
+    s_state = WIFI_PROV_CONNECTING;
+    esp_wifi_disconnect();
+    err = esp_wifi_connect();
+    if (err != ESP_OK) {
+        s_state = WIFI_PROV_FAILED;
+    }
+    return err;
 }
 
 esp_err_t wifi_prov_connect(const char *ssid, const char *password)
@@ -258,27 +405,70 @@ esp_err_t wifi_prov_connect(const char *ssid, const char *password)
         return ESP_ERR_INVALID_ARG;
     }
 
-    esp_err_t err = nvs_save(ssid, pass);
+    cred_upsert(ssid, pass);
+    esp_err_t err = creds_save();
     if (err != ESP_OK) {
         return err;
     }
+    return sta_apply_and_connect(ssid, pass);
+}
 
-    strlcpy(s_sta_ssid, ssid, sizeof(s_sta_ssid));
-    strlcpy(s_sta_pass, pass, sizeof(s_sta_pass));
-    s_has_creds = true;
+esp_err_t wifi_prov_forget(const char *ssid)
+{
+    if (ssid == NULL || ssid[0] == '\0') {
+        return ESP_ERR_INVALID_ARG;
+    }
+    if (!cred_forget(ssid)) {
+        return ESP_ERR_NOT_FOUND;
+    }
+    return creds_save();
+}
 
-    wifi_config_t cfg = {0};
-    memcpy(cfg.sta.ssid, ssid, strlen(ssid));
-    memcpy(cfg.sta.password, pass, strlen(pass));
-    cfg.sta.threshold.authmode = pass[0] ? WIFI_AUTH_WPA_PSK : WIFI_AUTH_OPEN;
-    cfg.sta.sae_pwe_h2e = WPA3_SAE_PWE_BOTH;
+size_t wifi_prov_net_count(void)
+{
+    return s_net_count;
+}
 
-    ESP_RETURN_ON_ERROR(esp_wifi_set_config(WIFI_IF_STA, &cfg), TAG,
-                        "set STA config");
+const char *wifi_prov_net_ssid(size_t index)
+{
+    return (index < s_net_count) ? s_nets[index].ssid : NULL;
+}
 
-    s_state = WIFI_PROV_CONNECTING;
-    esp_wifi_disconnect();
-    return esp_wifi_connect();
+/* 扫描附近热点，连接已保存列表里信号最强且当前可见的那个。
+ * 返回 false 表示附近没有认识的网络（或扫描失败）。 */
+static bool connect_best_visible(void)
+{
+    wifi_ap_record_t *records = NULL;
+    uint16_t count = 0;
+
+    if (wifi_prov_scan(&records, &count) != ESP_OK) {
+        free(records);
+        return false;
+    }
+
+    int best = -1;
+    int best_rssi = -128;
+    for (uint16_t i = 0; i < count; i++) {
+        size_t index;
+
+        if (!cred_find((const char *)records[i].ssid, &index)) {
+            continue;
+        }
+        if (records[i].rssi > best_rssi) {
+            best_rssi = records[i].rssi;
+            best = (int)index;
+        }
+    }
+    free(records);
+
+    if (best < 0) {
+        return false;
+    }
+
+    ESP_LOGI(TAG, "known AP \"%s\" visible (%d dBm), connecting",
+             s_nets[best].ssid, best_rssi);
+    sta_apply_and_connect(s_nets[best].ssid, s_nets[best].pass);
+    return true;
 }
 
 static void wifi_event_handler(void *arg, esp_event_base_t base,
@@ -286,12 +476,16 @@ static void wifi_event_handler(void *arg, esp_event_base_t base,
 {
     if (base == WIFI_EVENT) {
         if (id == WIFI_EVENT_STA_START) {
-            if (s_has_creds) {
-                s_state = WIFI_PROV_CONNECTING;
-                esp_wifi_connect();
-            }
+            /* 连接统一由 wifi_retry_task 扫描后发起，避免盲目直连上次的网络。 */
         } else if (id == WIFI_EVENT_STA_DISCONNECTED) {
             wifi_event_sta_disconnected_t *event = data;
+
+            /* ASSOC_LEAVE 是自己调用 esp_wifi_disconnect() 切换网络产生的，
+             * 不代表连接失败，否则会把 CONNECTING 覆盖成 FAILED。 */
+            if (event->reason == WIFI_REASON_ASSOC_LEAVE) {
+                ESP_LOGD(TAG, "STA left old AP to switch");
+                return;
+            }
             strlcpy(s_ip, "-", sizeof(s_ip));
             s_state = WIFI_PROV_FAILED;
             ESP_LOGW(TAG, "STA disconnected, reason=%d", event->reason);
@@ -371,13 +565,12 @@ static esp_err_t scan_get(httpd_req_t *req)
     return ret;
 }
 
-static esp_err_t connect_post(httpd_req_t *req)
+static int read_body(httpd_req_t *req, char *body, size_t cap)
 {
-    char body[512];
     int total = req->content_len;
 
-    if (total <= 0 || total >= (int)sizeof(body)) {
-        return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "bad body");
+    if (total <= 0 || total >= (int)cap) {
+        return -1;
     }
 
     int received = 0;
@@ -388,11 +581,21 @@ static esp_err_t connect_post(httpd_req_t *req)
             if (r == HTTPD_SOCK_ERR_TIMEOUT) {
                 continue;
             }
-            return ESP_FAIL;
+            return -1;
         }
         received += r;
     }
     body[received] = '\0';
+    return received;
+}
+
+static esp_err_t connect_post(httpd_req_t *req)
+{
+    char body[512];
+
+    if (read_body(req, body, sizeof(body)) < 0) {
+        return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "bad body");
+    }
 
     char ssid[33] = {0};
     char pass[65] = {0};
@@ -414,6 +617,69 @@ static esp_err_t connect_post(httpd_req_t *req)
     httpd_resp_set_type(req, "text/plain");
     httpd_resp_set_hdr(req, "Connection", "close");
     return httpd_resp_send(req, msg, HTTPD_RESP_USE_STRLEN);
+}
+
+static esp_err_t saved_get(httpd_req_t *req)
+{
+    const size_t cap = 2048;
+    char *buf = malloc(cap);
+
+    if (buf == NULL) {
+        return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR,
+                                   "no memory");
+    }
+
+    size_t pos = 0;
+    buf[pos++] = '[';
+    for (size_t i = 0; i < s_net_count; i++) {
+        char esc[200];
+        bool current = (s_state == WIFI_PROV_CONNECTED &&
+                        strcmp(s_nets[i].ssid, s_sta_ssid) == 0);
+        int n;
+
+        json_escape(esc, sizeof(esc), s_nets[i].ssid);
+        n = snprintf(buf + pos, cap - pos,
+                     "%s{\"ssid\":\"%s\",\"current\":%s}",
+                     (i == 0) ? "" : ",", esc, current ? "true" : "false");
+        if (n < 0 || (size_t)n >= cap - pos - 1) {
+            break;
+        }
+        pos += (size_t)n;
+    }
+    buf[pos++] = ']';
+    buf[pos] = '\0';
+
+    httpd_resp_set_type(req, "application/json");
+    httpd_resp_set_hdr(req, "Connection", "close");
+    esp_err_t ret = httpd_resp_send(req, buf, pos);
+    free(buf);
+    return ret;
+}
+
+static esp_err_t forget_post(httpd_req_t *req)
+{
+    char body[256];
+    char ssid[33] = {0};
+
+    if (read_body(req, body, sizeof(body)) < 0) {
+        return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "bad body");
+    }
+    if (!form_value(body, "ssid", ssid, sizeof(ssid)) || ssid[0] == '\0') {
+        return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "missing ssid");
+    }
+
+    esp_err_t err = wifi_prov_forget(ssid);
+    if (err == ESP_ERR_NOT_FOUND) {
+        return httpd_resp_send_err(req, HTTPD_404_NOT_FOUND, "not saved");
+    }
+    if (err != ESP_OK) {
+        return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR,
+                                   esp_err_to_name(err));
+    }
+
+    httpd_resp_set_type(req, "text/plain");
+    httpd_resp_set_hdr(req, "Connection", "close");
+    return httpd_resp_send(req, "removed", HTTPD_RESP_USE_STRLEN);
 }
 
 static esp_err_t status_get(httpd_req_t *req)
@@ -458,11 +724,19 @@ static esp_err_t start_httpd(void)
     static const httpd_uri_t uri_status = {
         .uri = "/status", .method = HTTP_GET, .handler = status_get,
     };
+    static const httpd_uri_t uri_saved = {
+        .uri = "/saved", .method = HTTP_GET, .handler = saved_get,
+    };
+    static const httpd_uri_t uri_forget = {
+        .uri = "/forget", .method = HTTP_POST, .handler = forget_post,
+    };
 
     httpd_register_uri_handler(s_httpd, &uri_root);
     httpd_register_uri_handler(s_httpd, &uri_scan);
     httpd_register_uri_handler(s_httpd, &uri_connect);
     httpd_register_uri_handler(s_httpd, &uri_status);
+    httpd_register_uri_handler(s_httpd, &uri_saved);
+    httpd_register_uri_handler(s_httpd, &uri_forget);
     return ESP_OK;
 }
 
@@ -482,6 +756,8 @@ static int cmd_wifi(int argc, char **argv);
 static void console_scan_and_select(void);
 static int cmd_scan(int argc, char **argv);
 static int cmd_connect(int argc, char **argv);
+static int cmd_nets(int argc, char **argv);
+static int cmd_forget(int argc, char **argv);
 static int cmd_boot(int argc, char **argv);
 static int cmd_log(int argc, char **argv);
 static int cmd_clock(int argc, char **argv);
@@ -490,9 +766,11 @@ static int cmd_reboot(int argc, char **argv);
 static const console_cmd_t s_cmds[] = {
     { "help", "[command]", "show this help, or details for one command", NULL, cmd_help },
     { "status", "", "device, Wi-Fi and panel summary", "One screenful: reset cause, uptime, heap, IP, RSSI, time.", cmd_status },
-    { "wifi", "", "guided setup: scan, pick an AP, enter password", "The password is masked; credentials are saved to NVS.", cmd_wifi },
+    { "wifi", "", "guided setup: scan, pick an AP, enter password", "The password is masked; the network is added to the saved list.", cmd_wifi },
     { "scan", "", "list nearby APs without changing the saved config", "Only prints the table; it does not touch NVS.", cmd_scan },
     { "connect", "<ssid> <pass|open>", "connect directly and save to NVS", "Use 'wifi' for SSIDs with spaces or a masked password prompt.", cmd_connect },
+    { "nets", "", "list saved Wi-Fi networks", "Up to 8 networks are remembered; the device connects to the strongest one in range.", cmd_nets },
+    { "forget", "<ssid>", "remove a saved network", "A live connection is kept; the network just won't be retried.", cmd_forget },
     { "boot", "", "why the device last restarted", "Prints the reset reason and a short advice line.", cmd_boot },
     { "log", "[off|error|warn|info|debug]", "view or set the runtime log level", "Debug output also needs CONFIG_LOG_MAXIMUM_LEVEL_DEBUG.", cmd_log },
     { "clock", "[stop]", "show the clock page, or stop it", "Stopping enters manual mode; 'clock' resumes the clock page.", cmd_clock },
@@ -792,6 +1070,62 @@ static int cmd_connect(int argc, char **argv)
     return (err == ESP_OK) ? 0 : 1;
 }
 
+static int cmd_nets(int argc, char **argv)
+{
+    (void)argc;
+    (void)argv;
+
+    if (s_net_count == 0) {
+        printf("no saved networks (run 'wifi' to add one)\n");
+        return 0;
+    }
+
+    printf(" #  SSID\n");
+    for (size_t i = 0; i < s_net_count; i++) {
+        const char *mark = (s_sta_ssid[0] != '\0' &&
+                            strcmp(s_nets[i].ssid, s_sta_ssid) == 0)
+                               ? " *" : "";
+        printf("%2u  %s%s\n", (unsigned)i, s_nets[i].ssid, mark);
+    }
+    printf("(* = current target; connects to the strongest saved AP in range)\n");
+    return 0;
+}
+
+static int cmd_forget(int argc, char **argv)
+{
+    if (argc < 2) {
+        printf("usage: forget <ssid>\n");
+        return 1;
+    }
+
+    char ssid[33] = {0};
+    size_t used = 0;
+    for (int i = 1; i < argc && used < sizeof(ssid) - 1U; i++) {
+        size_t len = strlen(argv[i]);
+        if (i > 1) {
+            ssid[used++] = ' ';
+        }
+        if (len > sizeof(ssid) - 1U - used) {
+            len = sizeof(ssid) - 1U - used;
+        }
+        memcpy(ssid + used, argv[i], len);
+        used += len;
+    }
+    ssid[used] = '\0';
+
+    esp_err_t err = wifi_prov_forget(ssid);
+    if (err == ESP_ERR_NOT_FOUND) {
+        printf("ERR: \"%s\" is not saved\n", ssid);
+        return 1;
+    }
+    if (err != ESP_OK) {
+        printf("ERR: %s\n", esp_err_to_name(err));
+        return 1;
+    }
+    printf("OK: removed \"%s\"\n", ssid);
+    return 0;
+}
+
 static void console_scan_and_select(void)
 {
     free(s_scan_list);
@@ -1043,13 +1377,29 @@ static void console_task(void *arg)
 static void wifi_retry_task(void *arg)
 {
     (void)arg;
+    size_t fallback = 0;
+
+    /* 等 AP 起来后再做首次扫描选网。 */
+    vTaskDelay(pdMS_TO_TICKS(1000));
     for (;;) {
-        vTaskDelay(pdMS_TO_TICKS(15000));
-        if (!s_scanning && s_has_creds && s_state == WIFI_PROV_FAILED) {
-            ESP_LOGI(TAG, "retrying STA connection");
-            s_state = WIFI_PROV_CONNECTING;
-            esp_wifi_connect();
+        if (!s_scanning && s_net_count > 0 &&
+            (s_state == WIFI_PROV_IDLE || s_state == WIFI_PROV_FAILED)) {
+            if (connect_best_visible()) {
+                fallback = 0;
+            } else {
+                /* 附近没有已保存的网络（或扫描失败）：轮流试列表里的，
+                 * 也照顾隐藏 SSID；下一轮再扫描。 */
+                if (fallback >= s_net_count) {
+                    fallback = 0;
+                }
+                ESP_LOGI(TAG, "no known AP in range; trying \"%s\"",
+                         s_nets[fallback].ssid);
+                sta_apply_and_connect(s_nets[fallback].ssid,
+                                      s_nets[fallback].pass);
+                fallback = (fallback + 1) % s_net_count;
+            }
         }
+        vTaskDelay(pdMS_TO_TICKS(15000));
     }
 }
 
@@ -1062,6 +1412,10 @@ esp_err_t wifi_prov_start(void)
         err = nvs_flash_init();
     }
     ESP_RETURN_ON_ERROR(err, TAG, "NVS init");
+
+    s_scan_lock = xSemaphoreCreateMutex();
+    ESP_RETURN_ON_FALSE(s_scan_lock != NULL, ESP_ERR_NO_MEM, TAG,
+                        "scan lock");
 
     ESP_RETURN_ON_ERROR(esp_netif_init(), TAG, "netif init");
     err = esp_event_loop_create_default();
@@ -1094,22 +1448,10 @@ esp_err_t wifi_prov_start(void)
     ap_cfg.ap.authmode = WIFI_AUTH_WPA2_PSK;
     ap_cfg.ap.channel = 1;
 
-    char ssid[33] = {0};
-    char pass[65] = {0};
-    if (nvs_load(ssid, sizeof(ssid), pass, sizeof(pass)) == ESP_OK &&
-        ssid[0] != '\0') {
-        strlcpy(s_sta_ssid, ssid, sizeof(s_sta_ssid));
-        strlcpy(s_sta_pass, pass, sizeof(s_sta_pass));
-        s_has_creds = true;
-
-        wifi_config_t sta_cfg = {0};
-        memcpy(sta_cfg.sta.ssid, ssid, strlen(ssid));
-        memcpy(sta_cfg.sta.password, pass, strlen(pass));
-        sta_cfg.sta.threshold.authmode =
-            pass[0] ? WIFI_AUTH_WPA_PSK : WIFI_AUTH_OPEN;
-        sta_cfg.sta.sae_pwe_h2e = WPA3_SAE_PWE_BOTH;
-        ESP_RETURN_ON_ERROR(esp_wifi_set_config(WIFI_IF_STA, &sta_cfg),
-                            TAG, "restore STA config");
+    creds_load();
+    if (s_net_count > 0) {
+        ESP_LOGI(TAG, "%u saved network(s), will pick the strongest in range",
+                 (unsigned)s_net_count);
     }
 
     ESP_RETURN_ON_ERROR(esp_wifi_set_mode(WIFI_MODE_APSTA), TAG, "set mode");

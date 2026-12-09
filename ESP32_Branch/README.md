@@ -42,12 +42,15 @@ ESP32-WROOM-32（安信可 ESP-32S）分支：驱动与 STM32 分支相同的汉
 设备启动后常驻 APSTA 模式，热点始终开启，便于随时重新配置：
 
 - 热点：`ScreenOne-XXXX`（MAC 后两字节），密码 `screenone`
-- 网页：连接热点后打开 `http://192.168.4.1`，可扫描、选择网络并输入密码
+- 网页：连接热点后打开 `http://192.168.4.1`，可扫描、选择网络并输入密码；
+  页面“设备 → 网络”里还会列出已保存的网络，点一下即可删除
 - 串口命令（115200，命令名不区分大小写，`help` 查看完整表）：
   - `status`：复位原因、运行时长、内存、Wi-Fi、面板与时间摘要
-  - `wifi`：扫描 → 选编号 → 遮蔽输入密码（保存到 NVS）
+  - `wifi`：扫描 → 选编号 → 遮蔽输入密码（加入已保存列表）
   - `scan`：只列出附近热点，不改配置
   - `connect <ssid> <pass|open>`：直接连接；开放网络写 `open`
+  - `nets`：列出已保存的网络
+  - `forget <ssid>`：从已保存列表删除一个网络
   - `boot`：上一次复位原因与排查建议
   - `log [off|error|warn|info|debug]`：查看/设置运行期日志级别
   - `clock [stop]`：回到时钟页；`clock stop` 停止时钟并进入手动画面
@@ -74,7 +77,12 @@ connecting...
 - 扫描结果按 SSID 合并重复 BSSID（mesh/多节点只保留信号最强的一条）；
   ESP32 只支持 2.4 GHz，电脑列表里的 5 GHz 网络不会出现。
 
-凭据保存在 NVS，下次上电自动重连；连接失败时每 15 秒重试一次。
+设备最多记住 8 组凭据（NVS，最近配置的在前）。启动或掉线后先扫描附近
+网络，连接列表里信号最强且当前可见的那个；附近一个都扫不到时按列表轮流
+尝试（也能照顾隐藏 SSID），每 15 秒一轮。因此换场地后不用重新配网，只要
+新场地的网络之前保存过即可。网页或串口 `forget` 可删除某个网络；删除当前
+连接不影响本次会话，只是掉线后不再重试它。
+
 断网时每次连接失败最多重绘一次状态页；失败 3 次（`WIFI_FAIL_MAX`）或断网
 超过 120 秒（`WIFI_GIVE_UP_US`）仍未连上，就切换为静态的
 `WAITING FOR NETWORK` 页，不再随 Wi-Fi 状态翻转反复刷屏；后台仍每 15 秒
@@ -157,6 +165,8 @@ Wi-Fi 获取 IP 后启动 SNTP（`ntp.tencent.com` / `cn.pool.ntp.org` /
 | POST | `/api/push` | 3904 字节 1bpp 位图，整屏刷新 |
 | POST | `/api/control` | `action=partial\|refresh\|invert\|clear\|test\|clock` |
 | GET | `/api/status` | JSON：manual/clock/ticks/wifi/time/ip/mac/heap/uptime |
+| GET | `/saved` | JSON：已保存网络列表及当前是否在使用 |
+| POST | `/forget` | 表单 `ssid=...`，从已保存列表删除 |
 
 客户端渲染的好处是中文、任意字体和图片都能推，不受设备内置 59 字子集的限制；
 设备只负责位图和刷新。
