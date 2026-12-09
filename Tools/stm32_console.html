@@ -47,6 +47,7 @@ textarea{min-height:64px;resize:vertical}
 .seg button.active{background:#fbfcfd;color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.06)}
 .preview-wrap{background:#dde1e6;border-radius:12px;padding:8px;display:flex;justify-content:center;min-width:0}
 canvas#preview{display:block;width:100%;max-width:400px;height:auto;background:#fff;border-radius:3px;border:1px solid #c6ccd4;image-rendering:pixelated;touch-action:none;cursor:grab}
+canvas#preview.portrait{width:auto;height:300px;max-width:100%}
 canvas#preview.dragging{cursor:grabbing}
 canvas#preview.locked{cursor:default}
 .btn{width:100%;border:0;border-radius:10px;padding:11px 12px;font:600 15px inherit;background:var(--accent);color:#fff;cursor:pointer}
@@ -464,6 +465,51 @@ const font = () => {
 let lastBits = null;
 
 /* ---------- 模板 ---------- */
+/* 竖排：每个输入行是一列，列从右往左排；汉字直立，ASCII 旋转 90°。 */
+function drawVerticalLines(ctx, w, h, lines, k) {
+  const cols = lines.slice();
+  while (cols.length > 1 && cols[cols.length - 1] === '') cols.pop();
+  const maxW = w - 10, maxH = h - 10;
+  const longest = Math.max(1, ...cols.map((s) => [...s].length));
+  let size = Math.max(12, Math.floor(84 * k));
+  let adv = size * 1.16;
+  let colW = size * 1.16;
+  let gap = size * 0.12;
+  for (; size > 12; size -= 2) {
+    adv = size * 1.16;
+    colW = size * 1.16;
+    gap = size * 0.12;
+    const totalW = cols.length * colW + (cols.length - 1) * gap;
+    if (longest * adv <= maxH && totalW <= maxW) break;
+  }
+  adv = size * 1.16;
+  colW = size * 1.16;
+  gap = size * 0.12;
+  ctx.font = `700 ${size}px ${font()}`;
+  ctx.textAlign = 'center';
+  const totalW = cols.length * colW + (cols.length - 1) * gap;
+  const right = w / 2 + totalW / 2;
+  for (let ci = 0; ci < cols.length; ci++) {
+    const chars = [...cols[ci]];
+    const cx = right - colW / 2 - ci * (colW + gap);
+    const top = (h - chars.length * adv) / 2;
+    for (let i = 0; i < chars.length; i++) {
+      const ch = chars[i];
+      if (ch === ' ' || ch === '\t') continue;
+      const cy = top + adv * (i + 0.5);
+      if (ch.charCodeAt(0) < 0x80) {
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(Math.PI / 2);
+        drawInkMiddle(ctx, ch, 0, 0);
+        ctx.restore();
+      } else {
+        drawInkMiddle(ctx, ch, cx, cy);
+      }
+    }
+  }
+}
+
 const TEMPLATES = {
   big: {
     name: '大字',
@@ -474,6 +520,10 @@ const TEMPLATES = {
       const raw = (f.text || '').replace(/\r/g, '');
       const lines = raw.split('\n');
       while (lines.length > 1 && lines[lines.length - 1] === '') lines.pop();
+      if (h > w) {
+        drawVerticalLines(ctx, w, h, lines, k);
+        return;
+      }
       const maxW = w - 16, maxH = h - 12;
       let size = Math.max(12, Math.floor(84 * k));
       let lh = size * 1.18;
@@ -731,48 +781,86 @@ function drawImage(ctx, w, h) {
   ctx.drawImage(src, 0, 0, iw, ih, dx, dy, dw, dh);
 }
 
-function compose() {
+function renderSource() {
   const portrait = state.orient === 'port';
   const src = document.createElement('canvas');
   src.width = portrait ? 122 : 250;
   src.height = portrait ? 250 : 122;
   const sctx = src.getContext('2d');
+  sctx.fillStyle = '#fff';
+  sctx.fillRect(0, 0, src.width, src.height);
   if (state.mode === 'image') {
     drawImage(sctx, src.width, src.height);
   } else {
-    const tplCanvas = document.createElement('canvas');
-    tplCanvas.width = src.width;
-    tplCanvas.height = src.height;
-    const tctx = tplCanvas.getContext('2d');
-    tctx.fillStyle = '#fff';
-    tctx.fillRect(0, 0, tplCanvas.width, tplCanvas.height);
-    tctx.fillStyle = '#000';
-    tctx.strokeStyle = '#000';
-    const k = Math.min(src.width / 250, src.height / 122);
-    TEMPLATES[state.template].render(
-      tctx, tplCanvas.width, tplCanvas.height,
-      state.fields[state.template] || {}, k
-    );
-    const limitX = src.width / 2, limitY = src.height / 2;
-    state.panX = Math.max(-limitX, Math.min(limitX, state.panX));
-    state.panY = Math.max(-limitY, Math.min(limitY, state.panY));
-    sctx.save();
-    sctx.translate(src.width / 2 + state.panX, src.height / 2 + state.panY);
-    sctx.scale(state.flipH ? -1 : 1, state.flipV ? -1 : 1);
-    sctx.drawImage(tplCanvas, -src.width / 2, -src.height / 2);
-    sctx.restore();
+    drawTemplate(sctx, src.width, src.height);
+  }
+  return src;
+}
+
+/* 文字模板先按画布方向排版，再按旋转/翻转生成内容块，最后缩放放入画布。
+ * 竖屏时模板内部会走竖排（见 drawVerticalLines）。 */
+function drawTemplate(ctx, w, h) {
+  const tplCanvas = document.createElement('canvas');
+  tplCanvas.width = w;
+  tplCanvas.height = h;
+  const tctx = tplCanvas.getContext('2d');
+  tctx.fillStyle = '#fff';
+  tctx.fillRect(0, 0, w, h);
+  tctx.fillStyle = '#000';
+  tctx.strokeStyle = '#000';
+  const k = Math.min(w / 250, h / 122);
+  TEMPLATES[state.template].render(
+    tctx, w, h, state.fields[state.template] || {}, k
+  );
+
+  const swap = state.rotate === 90 || state.rotate === 270;
+  const cw = swap ? h : w;
+  const ch = swap ? w : h;
+  let content = tplCanvas;
+  if (state.rotate !== 0 || state.flipH || state.flipV) {
+    content = document.createElement('canvas');
+    content.width = cw;
+    content.height = ch;
+    const cctx = content.getContext('2d');
+    cctx.translate(cw / 2, ch / 2);
+    cctx.rotate(state.rotate * Math.PI / 180);
+    cctx.scale(state.flipH ? -1 : 1, state.flipV ? -1 : 1);
+    cctx.drawImage(tplCanvas, -w / 2, -h / 2);
   }
 
-  const out = $('#preview');
-  out.width = W; out.height = H;
-  const octx = out.getContext('2d');
-  octx.fillStyle = '#fff';
-  octx.fillRect(0, 0, W, H);
-  octx.save();
-  if (portrait) { octx.translate(W, 0); octx.rotate(Math.PI / 2); }
-  octx.drawImage(src, 0, 0);
-  octx.restore();
-  return out;
+  const scale = Math.min(w / cw, h / ch);
+  const limitX = w / 2, limitY = h / 2;
+  state.panX = Math.max(-limitX, Math.min(limitX, state.panX));
+  state.panY = Math.max(-limitY, Math.min(limitY, state.panY));
+  ctx.save();
+  ctx.translate(w / 2 + state.panX, h / 2 + state.panY);
+  ctx.scale(scale, scale);
+  ctx.drawImage(content, -cw / 2, -ch / 2);
+  ctx.restore();
+}
+
+/* 竖屏画布旋转 90° 后就是设备实际接收的 250x122 位图。
+ * 方向以竖装面板（竖屏 0°）看到正向文字为准。 */
+function toDevice(src) {
+  const dev = document.createElement('canvas');
+  dev.width = W;
+  dev.height = H;
+  const dctx = dev.getContext('2d');
+  dctx.fillStyle = '#fff';
+  dctx.fillRect(0, 0, W, H);
+  dctx.save();
+  if (state.orient === 'port') {
+    dctx.translate(0, H);
+    dctx.rotate(-Math.PI / 2);
+  }
+  dctx.drawImage(src, 0, 0);
+  dctx.restore();
+  return dev;
+}
+
+function compose() {
+  const src = renderSource();
+  return { src, dev: toDevice(src) };
 }
 
 function adjustLum(v) {
@@ -866,15 +954,48 @@ function paintGray(canvas) {
   octx.putImageData(d, 0, 0);
 }
 
+/* 把设备位图反向旋转，按实际竖屏/横屏方向显示在预览里。 */
+function drawDevicePreview(octx, devCanvas, portrait, sw, sh) {
+  octx.fillStyle = '#fff';
+  octx.fillRect(0, 0, sw, sh);
+  octx.save();
+  if (portrait) {
+    octx.translate(H, 0);
+    octx.rotate(Math.PI / 2);
+  }
+  octx.drawImage(devCanvas, 0, 0);
+  octx.restore();
+}
+
 function updatePreview() {
-  const canvas = compose();
-  lastBits = toMono(canvas);
+  const { src, dev } = compose();
+  const portrait = state.orient === 'port';
+  lastBits = toMono(dev);
+
+  const out = $('#preview');
+  out.width = src.width;
+  out.height = src.height;
+  out.classList.toggle('portrait', portrait);
+  const octx = out.getContext('2d');
+
   const grayMode = state.mode === 'image' && state.gray;
-  if (grayMode) paintGray(canvas);
-  else paintMono(canvas, lastBits);
-  $('#preview-note').textContent = grayMode
-    ? '当前是灰度预览（仅用于看明暗）；实际推送仍按抖动转成黑白。'
-    : '预览就是实际发送的 1bpp 像素；推送后设备整屏刷新约 6 秒。';
+  if (grayMode) {
+    const g = document.createElement('canvas');
+    g.width = W; g.height = H;
+    g.getContext('2d').drawImage(dev, 0, 0);
+    paintGray(g);
+    drawDevicePreview(octx, g, portrait, src.width, src.height);
+  } else {
+    const m = document.createElement('canvas');
+    m.width = W; m.height = H;
+    paintMono(m, lastBits);
+    drawDevicePreview(octx, m, portrait, src.width, src.height);
+  }
+  $('#preview-note').textContent =
+    (portrait ? '竖屏预览按实际显示方向展示，设备位图会旋转 90° 发送。' : '') +
+    (grayMode
+      ? '当前是灰度预览（仅用于看明暗）；实际推送仍按抖动转成黑白。'
+      : '预览就是实际发送的 1bpp 像素；推送后设备整屏刷新约 6 秒。');
   $('#fit-info').textContent = state.locked
     ? '预览拖动已锁定，图标按钮仍可居中与翻转'
     : state.mode === 'image'
@@ -1296,7 +1417,7 @@ $('#flipv').addEventListener('click', () => setFlip('flipV', !state.flipV));
 $('#align-h').addEventListener('click', () => { state.panX = 0; updatePreview(); });
 $('#align-v').addEventListener('click', () => { state.panY = 0; updatePreview(); });
 
-/* 拖动预览平移内容：竖屏时预览被旋转 90°，拖拽方向要换算到源画布。 */
+/* 拖动预览平移内容：预览已按实际方向显示，拖拽方向与画布一致。 */
 const previewCanvas = $('#preview');
 let dragState = null;
 $('#lock-drag').addEventListener('click', () => {
@@ -1332,13 +1453,8 @@ previewCanvas.addEventListener('pointermove', (e) => {
   const my = (e.clientY - dragState.y) * dragState.sy;
   dragState.x = e.clientX;
   dragState.y = e.clientY;
-  if (state.orient === 'port') {
-    state.panX += my;
-    state.panY -= mx;
-  } else {
-    state.panX += mx;
-    state.panY += my;
-  }
+  state.panX += mx;
+  state.panY += my;
   updatePreview();
 });
 const endDrag = (e) => {
