@@ -102,6 +102,19 @@ static void clock_seg_v(int16_t center_x, int16_t top, int16_t bottom,
     }
 }
 
+/* 数码管字形在其格子内的左侧留白：用于按墨迹而不是格子居中。
+ * 「1」只有右侧两条竖段，留白最大；「3」「7」的横段端头稍缩进。 */
+static int16_t clock_seg_ink_left(char ch, uint8_t thickness)
+{
+    if (ch == '1') {
+        return (int16_t)(SEG_W - 1 - thickness);
+    }
+    if (ch == '3' || ch == '7') {
+        return (int16_t)(thickness / 2);
+    }
+    return 0;
+}
+
 static void clock_time_segment(int16_t x, int16_t y, const char *text,
                                uint8_t thickness)
 {
@@ -181,8 +194,11 @@ static void clock_draw(const struct tm *tm)
         epd_gfx_string((int16_t)((w - text_w) / 2), 17, text,
                        EPD_COLOR_BLACK, EPD_GFX_TRANSPARENT, 5);
     } else {
-        clock_time_segment((int16_t)((w - text_w) / 2), 14, text,
-                           (s_font == CLOCK_FONT_SEGMENT) ? 6 : 4);
+        uint8_t thickness = (s_font == CLOCK_FONT_SEGMENT) ? 6 : 4;
+        int16_t x = (int16_t)((w - text_w) / 2 -
+                              clock_seg_ink_left(text[0], thickness) / 2);
+
+        clock_time_segment(x, 14, text, thickness);
     }
 
     snprintf(date, sizeof(date), "%04d年%02d月%02d日 星期%s",
