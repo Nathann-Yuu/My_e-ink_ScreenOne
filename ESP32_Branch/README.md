@@ -54,6 +54,9 @@ ESP32-WROOM-32（安信可 ESP-32S）分支：驱动与 STM32 分支相同的汉
   - `boot`：上一次复位原因与排查建议
   - `log [off|error|warn|info|debug]`：查看/设置运行期日志级别
   - `clock [stop]`：回到时钟页；`clock stop` 停止时钟并进入手动画面
+  - `countdown [on|cycle|clock]`：切到倒计时页、循环显示或回到时钟；
+    下班时间仍在网页设置
+  - `sync`：立即重新 SNTP 对时（联网时每 15 分钟也会自动对时）
   - `reboot`：重启
   - `help [命令]`：一行一条命令表，或单条命令的详细说明
 
@@ -96,7 +99,8 @@ Wi-Fi 获取 IP 后启动 SNTP（`ntp.tencent.com` / `cn.pool.ntp.org` /
 独立任务维护，与开机首屏刷新并行，且关闭了 0–5 秒随机启动延迟；首次对时
 期间每 8 秒主动重启一次并轮换主服务器，避免首包丢失后干等 15 秒。换网或重连拿到 IP 后会重启 SNTP 立即再
 对一次时，不等退避重试；已连接但时间还没就绪时，状态页最后一行显示
-`NTP : waiting for time`。时间有效后切换到时钟页：
+`NTP : waiting for time`。联网期间每 15 分钟自动重新对时；网页设备页
+“立即对时”或串口 `sync` 可立即请求一次。时间有效后切换到时钟页：
 
 - 大字显示 `HH:MM:SS`，下方为 `YYYY年MM月DD日 星期X` 和 `农历X月XX`
 - 日期行的阿拉伯数字用 2 倍点阵（约 14 px 高），与 16 px 的“年月日”汉字匹配
@@ -118,15 +122,32 @@ Wi-Fi 获取 IP 后启动 SNTP（`ntp.tencent.com` / `cn.pool.ntp.org` /
 农历转换覆盖 1900–2099 年，数据表由 `Tools/mklunar.py` 生成并逐日校验；
 汉字点阵子集由 `Tools/mkfont.py` 生成，新增农历用字时重新运行即可。
 
+## 下班倒计时页
+
+倒计时目标时间与显示方式在网页「推送 → 内容 → 计时设置」设置，保存在 NVS
+（`count_cfg`），重启保持：
+
+- 左侧为手提箱图标，标题在「距下班」与「已下班」间切换，中间是
+  `HH:MM` 大号七段数字，底部显示「当前时间 HH:MM」
+- 到下班时刻后改为显示已下班/加班时长，次日 0 点重新计时
+- 默认只显示到分钟，每分钟整屏局刷一次，静止文字不会随秒抖动；网页可勾选
+  「显示秒」改为 `HH:MM:SS`（每秒局刷，静止文字会有轻微 1 Hz 抖动）
+- 「距下班」与「已下班」切换、或首字「1」造成整行位移时整屏刷新；
+  每 5 分钟全刷清残影
+- 显示方式有三种：只显示时钟、只显示倒计时、循环显示。循环模式按网页设置的
+  间隔（10–600 秒）轮流整屏刷新两页，从时钟页开始
+- 网页保存后立即按新设置重开页面（整屏刷新约 6 秒）；串口 `countdown on|cycle|clock`
+  也可切换页面，`clock` 回到时钟页
+
 ## 网页控制台
 
 浏览器打开设备地址（热点模式 `http://192.168.4.1`，或 STA 模式下的设备 IP），
 页面分两个标签：
 
-- **推送**：左侧为内容（图片或文字模板）、排版（方向、缩放、抖动、旋转、
+- **推送**：左侧为内容（图片、文字模板或下班倒计时）、排版（方向、缩放、抖动、旋转、
   垂直/水平居中、水平/垂直翻转）和画面处理（亮度/对比度/伽马/阈值、自动对比度、反色），
   右侧为原图缩略图、设备像素预览、推送按钮和显示控制（局刷、整屏刷新、
-  反转颜色、清屏、测试图案、回到时钟）
+  反转颜色、清屏、测试图案、恢复显示页）
   - 彩色图片按亮度转黑白，并可用“自动对比度”按 2%/98% 直方图拉伸；
     “灰度预览”显示连续明暗，实际推送仍由抖动转成黑白
   - 文字模板的字体是下拉框，英文/拼音族名会显示为中文名。页面启动时用画布
@@ -151,8 +172,12 @@ Wi-Fi 获取 IP 后启动 SNTP（`ntp.tencent.com` / `cn.pool.ntp.org` /
   - 图标行末端的锁按钮可临时锁定拖动，锁定后居中/翻转按钮仍可用，防止误拖
   - 文字模板同样支持拖动、居中复位与翻转，拖到边缘时限制在半个画布内；
     “价签”模板的金额默认在商品名与规格之间水平、垂直居中显示
+  - “计时设置”作为第三种内容：设置下班时间、显示方式（只显示时钟 /
+    只显示倒计时 / 循环显示）、循环间隔和「显示秒」开关；右侧预览随显示
+    方式切换为时钟页或倒计时页，循环模式下按间隔轮换预览。保存后设备
+    立即切换，不走位图推送
 - **设备**：网络状态与 Wi-Fi 扫描/连接（合并原“网络”页），以及设备模式、时间、
-  内存、运行时长
+  内存、运行时长；提供“立即对时”按钮
 
 页面按一屏设计：页头与标签固定高度，推送页左右两栏在 1366×768 下无需滚动，
 窄屏（≤900 px）才改为纵向滚动。
@@ -167,19 +192,20 @@ Wi-Fi 获取 IP 后启动 SNTP（`ntp.tencent.com` / `cn.pool.ntp.org` /
 
 图片和文字都在浏览器端渲染成 250×122 的 1bpp 位图（每行 32 字节，MSB first，
 1 = 黑），再 `POST /api/push`（3904 字节）。设备写入 framebuffer 后整屏刷新，
-约 6.2 秒。推送后进入手动画面模式，时钟停止重绘；点“回到时钟页”恢复每秒走时。
+约 6.2 秒。推送后进入手动画面模式，时钟/倒计时停止重绘；点“恢复显示页”继续。
 预览就是实际发送的像素，勾选“反色”时预览会同步反色。
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | POST | `/api/push` | 3904 字节 1bpp 位图，整屏刷新 |
-| POST | `/api/control` | `action=partial\|refresh\|invert\|clear\|test\|clock` |
-| GET | `/api/status` | JSON：manual/clock/ticks/wifi/time/ip/font/mac/heap/uptime |
+| POST | `/api/control` | `action=partial\|refresh\|invert\|clear\|test\|clock\|sync` |
+| GET | `/api/status` | JSON：manual/clock/countdown/page/mode/offwork/cycle/secs/ticks/wifi/time/ip/font/mac/heap/uptime |
 | POST | `/api/font` | 表单 `font=classic\|segment\|thin`，切换时钟数字字体 |
+| POST | `/api/countdown` | 表单 `h=18&m=0&mode=clock\|countdown\|cycle&cycle=30&secs=0`，保存并重开页面 |
 | GET | `/saved` | JSON：已保存网络列表及当前是否在使用 |
 | POST | `/forget` | 表单 `ssid=...`，从已保存列表删除 |
 
-客户端渲染的好处是中文、任意字体和图片都能推，不受设备内置 59 字子集的限制；
+客户端渲染的好处是中文、任意字体和图片都能推，不受设备内置 65 字子集的限制；
 设备只负责位图和刷新。
 
 ### 画面不更新排查
@@ -202,7 +228,8 @@ Wi-Fi 获取 IP 后启动 SNTP（`ntp.tencent.com` / `cn.pool.ntp.org` /
 ```text
 ESP32_Branch/
 ├── main/main.c              入口，相当于 Src/Core/main.c
-├── components/app/          应用层：app.c 状态机、app_http.c 推送 API、clock.c 时钟页
+├── components/app/          应用层：app.c 状态机、app_http.c API、clock.c 时钟页、
+│                            countdown.c 倒计时页、segfont.c 七段数字
 ├── components/bsp/          板级支持：bsp_system.c、bsp_epd_port.c、bsp_led.c
 ├── components/epd/          面板驱动与图形层（从 STM32 分支复用）
 │   ├── epd.c / epd_config.h

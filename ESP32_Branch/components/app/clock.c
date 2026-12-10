@@ -19,6 +19,7 @@
 #include "epd.h"
 #include "epd_gfx.h"
 #include "lunar.h"
+#include "segfont.h"
 #include "wifi_prov.h"
 
 #include "nvs.h"
@@ -27,10 +28,6 @@
 #define TIME_VALID_THRESHOLD 1700000000LL /* 2023-11，SNTP 未对时前不启动 */
 #define CLOCK_NVS_NAMESPACE "clock_cfg"
 #define CLOCK_NVS_FONT_KEY "font"
-
-#define SEG_W 30
-#define SEG_H 46
-#define SEG_GAP 4
 
 static bool s_running;
 static int s_last_sec = -1;
@@ -44,139 +41,12 @@ static const char *const s_weekdays[] = {
     "日", "一", "二", "三", "四", "五", "六",
 };
 
-/* 七段数码管段表：bit0=A 上、1=B 右上、2=C 右下、3=D 下、
- * 4=E 左下、5=F 左上、6=G 中。 */
-static const uint8_t s_seg_map[10] = {
-    0x3F, 0x06, 0x5B, 0x4F, 0x66, 0x6D, 0x7D, 0x07, 0x7F, 0x6F,
-};
-
 static int16_t clock_time_width(const char *text, clock_font_t font)
 {
     if (font == CLOCK_FONT_CLASSIC) {
         return (int16_t)(strlen(text) * 6 * 5);
     }
-
-    int16_t width = 0;
-    int count = 0;
-
-    for (const char *p = text; *p != '\0'; p++) {
-        width = (int16_t)(width + ((*p == ':') ? 12 : SEG_W));
-        count++;
-    }
-    if (count > 1) {
-        width = (int16_t)(width + (count - 1) * SEG_GAP);
-    }
-    return width;
-}
-
-/* 一条横段：两端沿 45° 收窄，模拟数码管笔画的斜切端头。 */
-static void clock_seg_h(int16_t left, int16_t center_y, int16_t right,
-                        uint8_t thickness)
-{
-    int16_t half = (int16_t)(thickness / 2);
-
-    for (int16_t d = -half; d <= half; d++) {
-        int16_t inset = (d < 0) ? (int16_t)-d : d;
-        int16_t x0 = (int16_t)(left + inset);
-        int16_t x1 = (int16_t)(right - inset);
-
-        if (x1 >= x0) {
-            epd_gfx_hline(x0, (int16_t)(center_y + d),
-                          (int16_t)(x1 - x0 + 1), EPD_COLOR_BLACK);
-        }
-    }
-}
-
-/* 一条竖段：上下两端同样 45° 收窄。 */
-static void clock_seg_v(int16_t center_x, int16_t top, int16_t bottom,
-                        uint8_t thickness)
-{
-    int16_t half = (int16_t)(thickness / 2);
-
-    for (int16_t d = -half; d <= half; d++) {
-        int16_t inset = (d < 0) ? (int16_t)-d : d;
-        int16_t y0 = (int16_t)(top + inset);
-        int16_t y1 = (int16_t)(bottom - inset);
-
-        if (y1 >= y0) {
-            epd_gfx_vline((int16_t)(center_x + d), y0,
-                          (int16_t)(y1 - y0 + 1), EPD_COLOR_BLACK);
-        }
-    }
-}
-
-/* 数码管字形在其格子内的左侧留白：用于按墨迹而不是格子居中。
- * 「1」只有右侧两条竖段，留白最大；「3」「7」的横段端头稍缩进。 */
-static int16_t clock_seg_ink_left(char ch, uint8_t thickness)
-{
-    if (ch == '1') {
-        return (int16_t)(SEG_W - 1 - thickness);
-    }
-    if (ch == '3' || ch == '7') {
-        return (int16_t)(thickness / 2);
-    }
-    return 0;
-}
-
-static void clock_time_segment(int16_t x, int16_t y, const char *text,
-                               uint8_t thickness)
-{
-    int16_t cx = x;
-    int16_t half = SEG_H / 2;
-    int16_t xa = (int16_t)(thickness / 2);
-    int16_t xb = (int16_t)(SEG_W - 1 - thickness / 2);
-    int16_t yt = (int16_t)(thickness / 2);
-    int16_t ym = (int16_t)half;
-    int16_t yb = (int16_t)(SEG_H - 1 - thickness / 2);
-
-    for (const char *p = text; *p != '\0'; p++) {
-        if (*p == ':') {
-            int16_t dx = (int16_t)(cx + (12 - thickness) / 2);
-
-            epd_gfx_fill_rect(dx, (int16_t)(y + 13), thickness, thickness,
-                              EPD_COLOR_BLACK);
-            epd_gfx_fill_rect(dx, (int16_t)(y + SEG_H - 13 - thickness),
-                              thickness, thickness, EPD_COLOR_BLACK);
-            cx = (int16_t)(cx + 12 + SEG_GAP);
-            continue;
-        }
-        if (*p < '0' || *p > '9') {
-            cx = (int16_t)(cx + SEG_W + SEG_GAP);
-            continue;
-        }
-
-        uint8_t seg = s_seg_map[*p - '0'];
-
-        if (seg & 0x01) { /* A */
-            clock_seg_h((int16_t)(cx + xa), (int16_t)(y + yt),
-                        (int16_t)(cx + xb), thickness);
-        }
-        if (seg & 0x02) { /* B */
-            clock_seg_v((int16_t)(cx + xb), (int16_t)(y + yt),
-                        (int16_t)(y + ym - thickness / 2), thickness);
-        }
-        if (seg & 0x04) { /* C */
-            clock_seg_v((int16_t)(cx + xb), (int16_t)(y + ym + thickness / 2),
-                        (int16_t)(y + yb), thickness);
-        }
-        if (seg & 0x08) { /* D */
-            clock_seg_h((int16_t)(cx + xa), (int16_t)(y + yb),
-                        (int16_t)(cx + xb), thickness);
-        }
-        if (seg & 0x10) { /* E */
-            clock_seg_v((int16_t)(cx + xa), (int16_t)(y + ym + thickness / 2),
-                        (int16_t)(y + yb), thickness);
-        }
-        if (seg & 0x20) { /* F */
-            clock_seg_v((int16_t)(cx + xa), (int16_t)(y + yt),
-                        (int16_t)(y + ym - thickness / 2), thickness);
-        }
-        if (seg & 0x40) { /* G */
-            clock_seg_h((int16_t)(cx + xa), (int16_t)(y + ym),
-                        (int16_t)(cx + xb), thickness);
-        }
-        cx = (int16_t)(cx + SEG_W + SEG_GAP);
-    }
+    return segfont_width(text);
 }
 
 /* 当前小时首字造成的横向修正量；小时从 0/2 开头切到 1 开头时会变化。
@@ -188,7 +58,7 @@ static int16_t clock_time_shift(int hour)
     }
     uint8_t thickness = (s_font == CLOCK_FONT_SEGMENT) ? 6 : 4;
 
-    return (int16_t)(clock_seg_ink_left((char)('0' + hour / 10), thickness) / 2);
+    return (int16_t)(segfont_ink_left((char)('0' + hour / 10), thickness) / 2);
 }
 
 static void clock_draw(const struct tm *tm)
@@ -211,9 +81,9 @@ static void clock_draw(const struct tm *tm)
     } else {
         uint8_t thickness = (s_font == CLOCK_FONT_SEGMENT) ? 6 : 4;
         int16_t x = (int16_t)((w - text_w) / 2 -
-                              clock_seg_ink_left(text[0], thickness) / 2);
+                              segfont_ink_left(text[0], thickness) / 2);
 
-        clock_time_segment(x, 14, text, thickness);
+        segfont_draw(x, 14, text, thickness);
     }
 
     snprintf(date, sizeof(date), "%04d年%02d月%02d日 星期%s",

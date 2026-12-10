@@ -30,7 +30,7 @@ main{flex:1;min-height:0}
 main>section{height:100%}
 .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px;min-width:0}
 .card h2{font-size:14px;margin:0 0 8px}
-.choices{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.choices{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
 .choice{border:1px solid var(--line);background:#fafbfc;border-radius:11px;padding:7px 12px;text-align:left;font:inherit;cursor:pointer;color:var(--ink)}
 .choice.active{border-color:var(--accent);background:var(--accent-soft)}
 .choice b{display:block;font-size:15px;margin-bottom:1px}
@@ -40,7 +40,7 @@ main>section{height:100%}
 .chip.active{background:var(--ink);color:#fff;border-color:var(--ink)}
 label.field{display:block;margin-top:8px}
 label.field span{display:block;font-size:12px;color:var(--muted);margin-bottom:3px}
-input[type=text],textarea,select{width:100%;padding:8px 11px;border:1px solid var(--line);border-radius:9px;font:inherit;background:#fbfcfd;color:var(--ink)}
+input[type=text],input[type=time],input[type=number],textarea,select{width:100%;padding:8px 11px;border:1px solid var(--line);border-radius:9px;font:inherit;background:#fbfcfd;color:var(--ink)}
 textarea{min-height:64px;resize:vertical}
 .seg{display:flex;background:#e3e7ec;border-radius:9px;padding:3px;gap:3px}
 .seg button{flex:1;border:0;background:transparent;padding:6px 4px;border-radius:7px;font:inherit;font-size:13px;color:var(--muted);cursor:pointer;white-space:nowrap}
@@ -103,6 +103,7 @@ input[type=range]:disabled{opacity:.45}
   .two-col{display:block;height:auto}
 }
 @media(max-width:620px){
+  .choices{grid-template-columns:1fr}
   .tools-grid{grid-template-columns:1fr}
   .opt-grid{grid-template-columns:1fr}
 }
@@ -129,6 +130,7 @@ input[type=range]:disabled{opacity:.45}
         <div class="choices">
           <button class="choice active" data-mode="image"><b>图片</b><small>照片、截图、海报</small></button>
           <button class="choice" data-mode="text"><b>文字模板</b><small>留言、清单、价签</small></button>
+          <button class="choice" data-mode="countdown"><b>计时设置</b><small>时钟页 / 下班倒计时</small></button>
         </div>
         <div id="pane-image" style="margin-top:12px">
           <div id="drop">点击选择图片，或拖拽到这里<br><small>PNG / JPG / WebP</small></div>
@@ -151,9 +153,32 @@ input[type=range]:disabled{opacity:.45}
           <p class="hint" id="font-hint" style="margin-top:4px"></p>
           <div id="tpl-fields"></div>
         </div>
+        <div id="pane-countdown" style="margin-top:12px" hidden>
+          <label class="field" style="margin-top:0"><span>下班时间（设备每天按此时刻倒计时）</span>
+            <input type="time" id="offwork" value="18:00" step="60">
+          </label>
+          <span class="cap" style="margin-top:12px">显示方式</span>
+          <div class="seg" id="page-mode">
+            <button type="button" data-v="clock">只显示时钟</button>
+            <button type="button" data-v="countdown">只显示倒计时</button>
+            <button type="button" data-v="cycle">循环显示</button>
+          </div>
+          <label class="switch-row"><input type="checkbox" id="show-secs"> 显示秒
+            <span class="hint" style="margin:0">每秒刷新，静止文字会轻微抖动</span></label>
+          <label class="field" id="cycle-row">
+            <span>循环：每页停留秒数（10–600，建议不少于 15）</span>
+            <input type="number" id="cycle-sec" min="10" max="600" step="5" value="30">
+          </label>
+          <div class="tool-actions" style="margin-top:4px">
+            <button class="btn" id="apply-down">保存并显示</button>
+            <button class="btn secondary" id="down-clock">切回时钟</button>
+          </div>
+          <div class="status" id="down-status"></div>
+          <p class="hint" id="down-note">保存后设备整屏刷新约 6 秒；循环显示时每次换页也会整屏刷新一次。倒计时每秒局部刷新，下班后改显示加班时长，次日 0 点重新计时。</p>
+        </div>
       </section>
 
-      <section class="block">
+      <section class="block" id="layout-block">
         <h2>排版</h2>
         <div class="opt-grid">
           <div>
@@ -269,9 +294,9 @@ input[type=range]:disabled{opacity:.45}
       <div class="preview-wrap"><canvas id="preview" width="250" height="122"></canvas></div>
       <label class="switch-row"><input type="checkbox" id="gray"> 灰度预览<span class="hint" style="margin:0">仅看明暗，推送仍为黑白</span></label>
       <p class="hint" id="preview-note">预览就是实际发送的 1bpp 像素；推送后设备整屏刷新约 6 秒。</p>
-      <div class="tool-actions">
+      <div class="tool-actions" id="push-actions">
         <button class="btn" id="push">推送到屏幕</button>
-        <button class="btn secondary" id="push-clock">回到时钟页</button>
+        <button class="btn secondary" id="push-clock">恢复显示页</button>
       </div>
       <div class="status" id="push-status"></div>
 
@@ -289,10 +314,10 @@ input[type=range]:disabled{opacity:.45}
           <button class="btn secondary mini" data-action="invert">反转颜色</button>
           <button class="btn secondary mini" data-action="clear">清屏（白）</button>
           <button class="btn secondary mini" data-action="test">测试图案</button>
-          <button class="btn secondary mini" data-action="clock">回到时钟页</button>
+          <button class="btn secondary mini" data-action="clock">恢复显示页</button>
         </div>
         <div class="status" id="ctl-status"></div>
-        <p class="hint">推送后时钟暂停；局刷约 0.5 秒，整屏约 6 秒。切换数字字体会整屏刷新一次；日期和农历使用内置 16x16 字库，不随此项变化。</p>
+        <p class="hint">推送后自动页面（时钟 / 倒计时）暂停；点“恢复显示页”继续。局刷约 0.5 秒，整屏约 6 秒。切换数字字体会整屏刷新一次；日期和农历使用内置 16x16 字库，不随此项变化。</p>
       </section>
     </div>
   </div>
@@ -320,11 +345,17 @@ input[type=range]:disabled{opacity:.45}
     </div>
     <div class="card">
       <h2>设备</h2>
-      <div class="kv"><span>显示模式</span><b id="d-mode">–</b></div>
+      <div class="kv"><span>当前页面</span><b id="d-mode">–</b></div>
+      <div class="kv"><span>显示方式</span><b id="d-page">–</b></div>
+      <div class="kv"><span>下班时间</span><b id="d-offwork">–</b></div>
       <div class="kv"><span>当前时间</span><b id="d-time">–</b></div>
       <div class="kv"><span>空闲内存</span><b id="d-heap">–</b></div>
       <div class="kv"><span>运行时长</span><b id="d-uptime">–</b></div>
-      <button class="btn secondary" id="dev-refresh" style="margin-top:12px">刷新状态</button>
+      <div class="tool-actions" style="margin-top:12px">
+        <button class="btn secondary" id="dev-refresh">刷新状态</button>
+        <button class="btn secondary" id="time-sync">立即对时</button>
+      </div>
+      <div class="status" id="time-status"></div>
     </div>
   </div>
 </section>
@@ -457,6 +488,306 @@ const font = () => {
   return n && n.toLowerCase() !== 'microsoft yahei' ? `"${n}",${fallback}` : fallback;
 };
 let lastBits = null;
+
+/* ---------- 下班倒计时 ---------- */
+/* 与固件 countdown.c 中的 32x32 手提箱点阵相同，预览与屏幕一致。 */
+const DOWN_ICON = '000000000000000000000000001ffc00003ffe000030060000300600003006000ffffff01ffffff83ffffffc3ffffffc3ffffffc3003c00c3003c00c3003c00c3ffffffc3ffffffc3ffffffc3ffffffc3ffffffc3ffffffc3ffffffc3ffffffc3ffffffc3ffffffc3ffffffc1ffffff80ffffff0000000000000000000000000';
+const DOWN_ICON_BYTES = [];
+for (let i = 0; i < DOWN_ICON.length; i += 2) {
+  DOWN_ICON_BYTES.push(parseInt(DOWN_ICON.slice(i, i + 2), 16));
+}
+const DOWN = { hour: 18, minute: 0, mode: 'clock', cycle: 30, secs: false, dirty: false };
+const DOWN_PAGE_NAME = {
+  clock: '只显示时钟', countdown: '只显示倒计时', cycle: '时钟 / 倒计时循环',
+};
+/* 时钟页预览用的状态；字体从设备「时钟数字字体」同步。 */
+const CLOCK = { font: 'classic', ip: '--' };
+let cycleAnchor = Date.now();
+
+const SEG_W = 30, SEG_H = 46, SEG_GAP = 4, SEG_COLON = 12, SEG_TH = 6;
+const SEG_MAP = [0x3F, 0x06, 0x5B, 0x4F, 0x66, 0x6D, 0x7D, 0x07, 0x7F, 0x6F];
+const pad2 = (n) => String(n).padStart(2, '0');
+
+function segWidth(text) {
+  let w = 0, n = 0;
+  for (const ch of text) { w += ch === ':' ? SEG_COLON : SEG_W; n++; }
+  return n > 1 ? w + (n - 1) * SEG_GAP : w;
+}
+
+function segInkLeft(ch, th = SEG_TH) {
+  if (ch === '1') return SEG_W - 1 - th;
+  if (ch === '3' || ch === '7') return th >> 1;
+  return 0;
+}
+
+function segH(ctx, left, cy, right, th = SEG_TH) {
+  const half = th >> 1;
+  for (let d = -half; d <= half; d++) {
+    const inset = Math.abs(d);
+    const x0 = left + inset, x1 = right - inset;
+    if (x1 >= x0) ctx.fillRect(x0, cy + d, x1 - x0 + 1, 1);
+  }
+}
+
+function segV(ctx, cx, top, bottom, th = SEG_TH) {
+  const half = th >> 1;
+  for (let d = -half; d <= half; d++) {
+    const inset = Math.abs(d);
+    const y0 = top + inset, y1 = bottom - inset;
+    if (y1 >= y0) ctx.fillRect(cx + d, y0, 1, y1 - y0 + 1);
+  }
+}
+
+function drawSegLine(ctx, x, y, text, th = SEG_TH) {
+  let cx = x;
+  const ym = SEG_H / 2;
+  const xa = th >> 1;
+  const xb = SEG_W - 1 - (th >> 1);
+  const yt = th >> 1;
+  const yb = SEG_H - 1 - (th >> 1);
+  for (const ch of text) {
+    if (ch === ':') {
+      const dx = cx + Math.floor((SEG_COLON - th) / 2);
+      ctx.fillRect(dx, y + 13, th, th);
+      ctx.fillRect(dx, y + SEG_H - 13 - th, th, th);
+      cx += SEG_COLON + SEG_GAP;
+      continue;
+    }
+    if (ch < '0' || ch > '9') { cx += SEG_W + SEG_GAP; continue; }
+    const seg = SEG_MAP[+ch];
+    if (seg & 1) segH(ctx, cx + xa, y + yt, cx + xb, th);
+    if (seg & 2) segV(ctx, cx + xb, y + yt, y + ym - (th >> 1), th);
+    if (seg & 4) segV(ctx, cx + xb, y + ym + (th >> 1), y + yb, th);
+    if (seg & 8) segH(ctx, cx + xa, y + yb, cx + xb, th);
+    if (seg & 16) segV(ctx, cx + xa, y + ym + (th >> 1), y + yb, th);
+    if (seg & 32) segV(ctx, cx + xa, y + yt, y + ym - (th >> 1), th);
+    if (seg & 64) segH(ctx, cx + xa, y + ym, cx + xb, th);
+    cx += SEG_W + SEG_GAP;
+  }
+}
+
+function drawDownIcon(ctx, x, y) {
+  for (let row = 0; row < 32; row++) {
+    for (let col = 0; col < 32; col++) {
+      const b = DOWN_ICON_BYTES[row * 4 + (col >> 3)];
+      if (b & (0x80 >> (col & 7))) ctx.fillRect(x + col, y + row, 1, 1);
+    }
+  }
+}
+
+function drawCountdownPage(ctx) {
+  const now = new Date();
+  const nowSec = now.getHours() * 3600 + now.getMinutes() * 60 + now.getSeconds();
+  const targetSec = DOWN.hour * 3600 + DOWN.minute * 60;
+  const after = nowSec >= targetSec;
+  const diff = Math.abs(nowSec - targetSec);
+
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, 250, 122);
+  ctx.fillStyle = '#000';
+  ctx.strokeStyle = '#000';
+  ctx.lineWidth = 1;
+  ctx.strokeRect(0.5, 0.5, 249, 121);
+  ctx.textBaseline = 'top';
+
+  drawDownIcon(ctx, 10, 6);
+  ctx.font = '32px "SimSun","宋体",serif';
+  ctx.fillText(after ? '已下班' : '距下班', 52, 4);
+
+  const targetText = `${pad2(DOWN.hour)}:${pad2(DOWN.minute)}`;
+  ctx.font = '16px "Consolas",monospace';
+  ctx.fillText(targetText, 250 - 6 - targetText.length * 12, 15);
+
+  const hh = Math.floor(diff / 3600);
+  const mm = Math.floor(diff / 60) % 60;
+  const ss = diff % 60;
+  const big = DOWN.secs
+    ? `${pad2(hh)}:${pad2(mm)}:${pad2(ss)}`
+    : `${pad2(hh)}:${pad2(mm)}`;
+  const bx = Math.trunc((250 - segWidth(big)) / 2) -
+             Math.trunc(segInkLeft(big[0]) / 2);
+  drawSegLine(ctx, bx, 46, big);
+
+  const cx = Math.trunc((250 - 136) / 2); /* 「当前时间 」64+12，HH:MM 60 */
+  ctx.font = '16px "SimSun","宋体",serif';
+  ctx.fillText('当前时间', cx, 98);
+  ctx.font = '16px "Consolas",monospace';
+  ctx.fillText(`${pad2(now.getHours())}:${pad2(now.getMinutes())}`, cx + 76, 98);
+}
+
+function previewPage() {
+  if (DOWN.mode === 'clock') return 'clock';
+  if (DOWN.mode === 'countdown') return 'countdown';
+  const period = Math.max(10, DOWN.cycle) * 1000;
+  return Math.floor((Date.now() - cycleAnchor) / period) % 2 === 0
+    ? 'clock' : 'countdown';
+}
+
+/* 混合行：ASCII 用 ascScale 倍、汉字用 cjkScale 倍，整行居中。
+ * 与固件 epd_gfx_utf8_string_scaled 的推进宽度一致。 */
+function drawMixedLine(ctx, y, text, ascScale = 2, cjkScale = 1) {
+  const chars = [...text];
+  const widths = chars.map((ch) => ch.charCodeAt(0) < 128 ? 6 * ascScale : 16 * cjkScale);
+  let x = Math.trunc((250 - widths.reduce((a, b) => a + b, 0)) / 2);
+  const ascY = y + Math.trunc((16 * cjkScale - 7 * ascScale) / 2);
+  ctx.textBaseline = 'top';
+  chars.forEach((ch, i) => {
+    if (ch.charCodeAt(0) < 128) {
+      ctx.font = `${7 * ascScale}px "Consolas",monospace`;
+      ctx.fillText(ch, x, ascY);
+    } else {
+      ctx.font = `${16 * cjkScale}px "SimSun","宋体",serif`;
+      ctx.fillText(ch, x, y);
+    }
+    x += widths[i];
+  });
+}
+
+function drawClockPage(ctx) {
+  const now = new Date();
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, 250, 122);
+  ctx.fillStyle = '#000';
+  ctx.strokeStyle = '#000';
+  ctx.lineWidth = 1;
+  ctx.strokeRect(0.5, 0.5, 249, 121);
+  ctx.textBaseline = 'top';
+
+  const time = `${pad2(now.getHours())}:${pad2(now.getMinutes())}:${pad2(now.getSeconds())}`;
+  if (CLOCK.font === 'classic') {
+    ctx.font = '42px "Consolas","Courier New",monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText(time, 125, 12);
+    ctx.textAlign = 'left';
+  } else {
+    const th = CLOCK.font === 'segment' ? 6 : 4;
+    const x = Math.trunc((250 - segWidth(time)) / 2) -
+              Math.trunc(segInkLeft(time[0], th) / 2);
+    drawSegLine(ctx, x, 14, time, th);
+  }
+
+  const week = '日一二三四五六'[now.getDay()];
+  drawMixedLine(ctx, 66,
+    `${now.getFullYear()}年${pad2(now.getMonth() + 1)}月${pad2(now.getDate())}日 星期${week}`, 2, 1);
+  drawMixedLine(ctx, 88, '农历 --', 2, 1);
+
+  const ipText = `IP ${CLOCK.ip}`;
+  ctx.font = '7px "Consolas",monospace';
+  ctx.fillText(ipText, 250 - 6 - ipText.length * 6, 108);
+}
+
+function drawPagePreview() {
+  const out = $('#preview');
+  if (!out) return;
+  out.width = 250;
+  out.height = 122;
+  out.classList.remove('portrait');
+  const ctx = out.getContext('2d');
+  if (previewPage() === 'clock') drawClockPage(ctx);
+  else drawCountdownPage(ctx);
+  lastBits = null;
+  $('#push').disabled = true;
+}
+
+function setDownMode(mode) {
+  const next = DOWN_PAGE_NAME[mode] ? mode : 'clock';
+  if (next !== DOWN.mode) {
+    DOWN.mode = next;
+    cycleAnchor = Date.now();
+  }
+  document.querySelectorAll('#page-mode button').forEach((b) => {
+    b.classList.toggle('active', b.dataset.v === DOWN.mode);
+  });
+  $('#cycle-row').hidden = DOWN.mode !== 'cycle';
+  $('#show-secs').closest('.switch-row').hidden = DOWN.mode === 'clock';
+  updateDownNote();
+}
+
+function updateDownNote() {
+  const note = $('#down-note');
+  if (!note) return;
+  const tail = DOWN.mode === 'cycle' ? `，每 ${DOWN.cycle} 秒换页` : '';
+  const secText = DOWN.secs ? '，显示到秒（每秒刷新）' : '，只显示到分钟（每分钟刷新）';
+  note.textContent = `当前显示方式：${DOWN_PAGE_NAME[DOWN.mode]}${tail}${secText}。预览按浏览器本地时间绘制，实际画面以设备为准。`;
+}
+
+function syncDownConfig(j) {
+  if (DOWN.dirty) return;
+  if (typeof j.offwork === 'string' && /^\d{2}:\d{2}$/.test(j.offwork)) {
+    DOWN.hour = +j.offwork.slice(0, 2);
+    DOWN.minute = +j.offwork.slice(3, 5);
+    $('#offwork').value = j.offwork;
+  }
+  if (DOWN_PAGE_NAME[j.mode]) setDownMode(j.mode);
+  if (j.cycle >= 10) {
+    DOWN.cycle = +j.cycle;
+    $('#cycle-sec').value = DOWN.cycle;
+  }
+  if (typeof j.secs === 'boolean') {
+    DOWN.secs = j.secs;
+    $('#show-secs').checked = j.secs;
+  }
+  updateDownNote();
+}
+
+async function saveDown(mode) {
+  const st = $('#down-status');
+  const cycle = Math.max(10, Math.min(600, Math.round(DOWN.cycle) || 30));
+  st.textContent = '正在保存…整屏刷新约 6 秒';
+  try {
+    const r = await fetch('/api/countdown', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: `h=${DOWN.hour}&m=${DOWN.minute}&mode=${encodeURIComponent(mode)}&cycle=${cycle}&secs=${DOWN.secs ? 1 : 0}`,
+    });
+    if (!r.ok) {
+      const text = (await r.text()).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+      throw new Error(text.slice(0, 80) || ('HTTP ' + r.status));
+    }
+    DOWN.cycle = cycle;
+    $('#cycle-sec').value = cycle;
+    setDownMode(mode);
+    cycleAnchor = Date.now();
+    DOWN.dirty = false;
+    st.textContent = mode === 'clock' ? '已切回时钟页' : '已保存，设备正在刷新';
+    refreshStatus();
+  } catch (e) {
+    st.textContent = '失败：' + e.message;
+  }
+}
+
+document.querySelectorAll('#page-mode button').forEach((b) => {
+  b.addEventListener('click', () => {
+    DOWN.dirty = true;
+    setDownMode(b.dataset.v);
+  });
+});
+$('#offwork').addEventListener('input', (e) => {
+  const m = /^(\d{2}):(\d{2})$/.exec(e.target.value);
+  if (!m) return;
+  DOWN.hour = +m[1];
+  DOWN.minute = +m[2];
+  DOWN.dirty = true;
+  updateDownNote();
+});
+$('#cycle-sec').addEventListener('input', (e) => {
+  const v = Math.max(10, Math.min(600, Math.round(+e.target.value) || 30));
+  DOWN.cycle = v;
+  DOWN.dirty = true;
+  updateDownNote();
+});
+$('#show-secs').addEventListener('change', (e) => {
+  DOWN.secs = e.target.checked;
+  DOWN.dirty = true;
+  updateDownNote();
+});
+$('#apply-down').addEventListener('click', () => saveDown(DOWN.mode));
+$('#down-clock').addEventListener('click', () => saveDown('clock'));
+
+setDownMode('clock');
+setInterval(() => {
+  if (state.mode === 'countdown') drawPagePreview();
+}, 1000);
 
 /* ---------- 模板 ---------- */
 /* 竖排：每个输入行是一列，列从右往左排；汉字直立，ASCII 旋转 90°。 */
@@ -962,6 +1293,21 @@ function drawDevicePreview(octx, devCanvas, portrait, sw, sh) {
 }
 
 function updatePreview() {
+  if (state.mode === 'countdown') {
+    drawPagePreview();
+    $('#preview-note').textContent = DOWN.mode === 'clock'
+      ? '当前设置只显示时钟页；预览按浏览器时间绘制，农历与 IP 以设备为准。'
+      : DOWN.mode === 'cycle'
+        ? '循环显示：预览按时钟页 / 倒计时页轮换，实际间隔以设备为准。'
+        : '倒计时页由设备实时绘制，预览按浏览器本地时间模拟；点左侧“保存并显示”生效。';
+    $('#fit-info').textContent =
+      '时钟页 / 倒计时页固定 250×122 横屏；可在左侧设置只显示时钟、只显示倒计时或循环显示。';
+    $('#push-actions').hidden = true;
+    syncControls();
+    return;
+  }
+  $('#push-actions').hidden = false;
+
   const { src, dev } = compose();
   const portrait = state.orient === 'port';
   lastBits = toMono(dev);
@@ -1046,9 +1392,11 @@ document.querySelectorAll('[data-action]').forEach((b) => {
 
 /* ---------- 时钟字体 ---------- */
 function setClockFontChips(name) {
+  CLOCK.font = name || 'classic';
   document.querySelectorAll('#clock-fonts .chip').forEach((b) => {
     b.classList.toggle('active', b.dataset.font === name);
   });
+  if (state.mode === 'countdown') drawPagePreview();
 }
 
 document.querySelectorAll('#clock-fonts .chip').forEach((b) => {
@@ -1074,6 +1422,9 @@ document.querySelectorAll('#clock-fonts .chip').forEach((b) => {
 const WIFI_TEXT = {
   idle: '未配置 Wi-Fi', connecting: '正在连接', connected: '已连接', failed: '连接失败',
 };
+const PAGE_TEXT = {
+  clock: '时钟', countdown: '倒计时', setup: '配网状态页', manual: '手动画面',
+};
 
 function fmtUptime(sec) {
   const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60);
@@ -1092,18 +1443,23 @@ async function refreshStatus() {
     const j = await r.json();
     const badge = $('#badge');
     if (j.manual) { badge.textContent = '手动画面'; badge.className = 'badge manual'; }
-    else if (j.clock) { badge.textContent = '时钟运行'; badge.className = 'badge on'; }
+    else if (j.page === 'countdown') { badge.textContent = '倒计时运行'; badge.className = 'badge on'; }
+    else if (j.page === 'clock') { badge.textContent = '时钟运行'; badge.className = 'badge on'; }
     else { badge.textContent = WIFI_TEXT[j.wifi] || j.wifi; badge.className = 'badge'; }
 
-    $('#d-mode').textContent = j.manual ? '手动画面' : (j.clock ? '时钟' : '配网状态页');
+    $('#d-mode').textContent = PAGE_TEXT[j.page] || j.page || '–';
+    $('#d-page').textContent = DOWN_PAGE_NAME[j.mode] || j.mode || '–';
+    $('#d-offwork').textContent = j.offwork || '–';
     $('#d-wifi').textContent = WIFI_TEXT[j.wifi] || j.wifi;
     $('#d-ip').textContent = j.ip;
+    CLOCK.ip = j.ip || '--';
     $('#d-mac').textContent = j.mac;
     $('#d-time').textContent = j.time;
     $('#d-heap').textContent = Math.round(j.heap / 1024) + ' KB';
     $('#d-uptime').textContent = fmtUptime(j.uptime);
     $('#badge').title = `局刷 ${j.ticks} 次`;
     setClockFontChips(j.font);
+    syncDownConfig(j);
   } catch (e) {
     const badge = $('#badge');
     badge.textContent = e.name === 'AbortError' ? '设备忙…' : '设备离线';
@@ -1205,6 +1561,9 @@ document.querySelectorAll('[data-mode]').forEach((b) => {
     document.querySelectorAll('[data-mode]').forEach((x) => x.classList.toggle('active', x === b));
     $('#pane-image').hidden = state.mode !== 'image';
     $('#pane-text').hidden = state.mode !== 'text';
+    $('#pane-countdown').hidden = state.mode !== 'countdown';
+    $('#layout-block').hidden = state.mode === 'countdown';
+    $('#image-tools').hidden = state.mode === 'countdown';
     $('#fit-row').hidden = state.mode !== 'image';
     $('#dither-row').hidden = state.mode !== 'image';
     $('#src-box').hidden = state.mode !== 'image' || !state.img;
@@ -1373,7 +1732,7 @@ $('#reset-img').addEventListener('click', () => {
 
 $('#push-clock').addEventListener('click', async () => {
   const st = $('#push-status');
-  st.textContent = '正在返回时钟页…';
+  st.textContent = '正在恢复显示页…';
   try {
     const r = await fetch('/api/control', {
       method: 'POST',
@@ -1381,7 +1740,7 @@ $('#push-clock').addEventListener('click', async () => {
       body: 'action=clock',
     });
     if (!r.ok) throw new Error(await r.text());
-    st.textContent = '已返回时钟页';
+    st.textContent = '已恢复显示页';
     refreshStatus();
   } catch (e) {
     st.textContent = '操作失败：' + e.message;
@@ -1426,6 +1785,25 @@ $('#auto-contrast').addEventListener('click', () => {
 });
 
 $('#dev-refresh').addEventListener('click', refreshStatus);
+$('#time-sync').addEventListener('click', async () => {
+  const st = $('#time-status');
+  st.textContent = '正在请求对时…';
+  try {
+    const r = await fetch('/api/control', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: 'action=sync',
+    });
+    if (!r.ok) {
+      const text = (await r.text()).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+      throw new Error(text.slice(0, 80) || ('HTTP ' + r.status));
+    }
+    st.textContent = '已请求 SNTP 对时，联网时约 1–2 秒生效';
+    setTimeout(refreshStatus, 2000);
+  } catch (e) {
+    st.textContent = '对时失败：' + e.message;
+  }
+});
 
 const fontSel = $('#font-select');
 const fontHint = $('#font-hint');

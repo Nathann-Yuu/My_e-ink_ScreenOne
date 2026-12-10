@@ -6,7 +6,7 @@
  * - AP 热点名 ScreenOne-XXXX（MAC 后两字节），密码 screenone；
  * - 浏览器打开 http://192.168.4.1 扫描并选择网络、输入密码；
  * - 或串口执行 help / status / wifi / scan / connect / nets / forget /
- *   boot / log / clock；
+ *   boot / log / clock / countdown / sync；
  * 最多记住 8 组凭据；启动或掉线后扫描附近网络，连接列表里信号最强的
  * 那个，因此换场地后无需重新配网。
  */
@@ -64,5 +64,13 @@ const char *wifi_prov_ap_password(void);
 /* 由 app 层注入：串口 clock 命令控制时钟页（stop=1 停止）。
  * 返回 0 成功，负数表示当前无法切换（例如尚未对时）。 */
 void wifi_prov_set_clock_control(int (*fn)(int stop));
+
+/* 由 app 层注入：串口 countdown 命令切换显示页。
+ * mode 0=时钟、1=倒计时、2=循环（与 display_mode_t 对应）；
+ * 倒计时目标时间仍由网页设置。返回 0 成功，负数表示无法切换。 */
+void wifi_prov_set_countdown_control(int (*fn)(int mode));
+
+/* 由 app 层注入：串口 sync 命令请求立即重新 SNTP 对时。 */
+void wifi_prov_set_time_sync_control(void (*fn)(void));
 
 #endif /* WIFI_PROV_H */

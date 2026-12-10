@@ -58,6 +58,8 @@ static httpd_handle_t s_httpd;
 static volatile bool s_scanning;
 static SemaphoreHandle_t s_scan_lock;
 static int (*s_clock_control)(int stop);
+static int (*s_countdown_control)(int mode);
+static void (*s_time_sync_control)(void);
 
 /* 已保存网络：越靠前越优先（用户最近配过/切换过的网络在前）。 */
 typedef struct {
@@ -761,6 +763,8 @@ static int cmd_forget(int argc, char **argv);
 static int cmd_boot(int argc, char **argv);
 static int cmd_log(int argc, char **argv);
 static int cmd_clock(int argc, char **argv);
+static int cmd_countdown(int argc, char **argv);
+static int cmd_sync(int argc, char **argv);
 static int cmd_reboot(int argc, char **argv);
 
 static const console_cmd_t s_cmds[] = {
@@ -774,6 +778,8 @@ static const console_cmd_t s_cmds[] = {
     { "boot", "", "why the device last restarted", "Prints the reset reason and a short advice line.", cmd_boot },
     { "log", "[off|error|warn|info|debug]", "view or set the runtime log level", "Debug output also needs CONFIG_LOG_MAXIMUM_LEVEL_DEBUG.", cmd_log },
     { "clock", "[stop]", "show the clock page, or stop it", "Stopping enters manual mode; 'clock' resumes the clock page.", cmd_clock },
+    { "countdown", "[on|cycle|clock]", "switch to the off-work countdown page", "on = countdown only, cycle = clock/countdown rotation, clock = back to clock. The off-work time is set in the web console.", cmd_countdown },
+    { "sync", "", "re-sync the clock over SNTP now", "The device also re-syncs every 15 minutes while Wi-Fi is connected.", cmd_sync },
     { "reboot", "", "restart the MCU", NULL, cmd_reboot },
     { "?", "", "alias for help", NULL, cmd_help },
 };
@@ -995,6 +1001,50 @@ static int cmd_clock(int argc, char **argv)
     }
     printf(stop ? "OK: clock stopped (manual mode; 'clock' resumes)\n"
                 : "OK: clock page running\n");
+    return 0;
+}
+
+static int cmd_countdown(int argc, char **argv)
+{
+    int mode;
+
+    if (argc < 2 || strcasecmp(argv[1], "on") == 0) {
+        mode = 1; /* 只显示倒计时 */
+    } else if (strcasecmp(argv[1], "cycle") == 0) {
+        mode = 2; /* 时钟 / 倒计时循环 */
+    } else if (strcasecmp(argv[1], "clock") == 0 ||
+               strcasecmp(argv[1], "off") == 0) {
+        mode = 0; /* 回到时钟 */
+    } else {
+        printf("usage: countdown [on|cycle|clock]\n");
+        return 1;
+    }
+
+    if (s_countdown_control == NULL) {
+        printf("ERR: display layer not ready\n");
+        return 1;
+    }
+    if (s_countdown_control(mode) != 0) {
+        printf("ERR: time not synced yet (connect Wi-Fi first)\n");
+        return 1;
+    }
+    printf("OK: %s page\n", mode == 0   ? "clock"
+                            : mode == 2 ? "clock/countdown cycle"
+                                        : "countdown");
+    return 0;
+}
+
+static int cmd_sync(int argc, char **argv)
+{
+    (void)argc;
+    (void)argv;
+
+    if (s_time_sync_control == NULL) {
+        printf("ERR: time sync not ready\n");
+        return 1;
+    }
+    s_time_sync_control();
+    printf("OK: time sync requested\n");
     return 0;
 }
 
@@ -1495,6 +1545,16 @@ const char *wifi_prov_state_str(wifi_prov_state_t state)
 void wifi_prov_set_clock_control(int (*fn)(int stop))
 {
     s_clock_control = fn;
+}
+
+void wifi_prov_set_countdown_control(int (*fn)(int mode))
+{
+    s_countdown_control = fn;
+}
+
+void wifi_prov_set_time_sync_control(void (*fn)(void))
+{
+    s_time_sync_control = fn;
 }
 
 bool wifi_prov_connected(void)

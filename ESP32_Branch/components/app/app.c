@@ -1,9 +1,10 @@
 /**
  * @file  app.c
- * @brief ESP32 应用：配网状态页 → SNTP 对时 → 时钟页。
+ * @brief ESP32 应用：配网状态页 → SNTP 对时 → 时钟 / 下班倒计时页。
  *
  * 上电先显示配网提示（热点、网页地址、串口命令）。Wi-Fi 连上后启动 SNTP，
- * 时间有效即切到时钟页，之后按秒局部刷新。
+ * 时间有效即按网页保存的显示方式打开时钟或倒计时页，循环模式下两者按
+ * 设定间隔轮流整屏刷新。
  */
 #include "app.h"
 #include "app_http.h"
@@ -16,6 +17,7 @@
 #include "bsp_led.h"
 #include "bsp_system.h"
 #include "clock.h"
+#include "countdown.h"
 #include "epd.h"
 #include "epd_gfx.h"
 #include "wifi_prov.h"
@@ -29,6 +31,9 @@
 #include "freertos/task.h"
 
 #define TIME_VALID_THRESHOLD 1700000000LL
+/* 默认 Kconfig 是 1 小时；RTC 漂移在长时间运行后会影响分钟级显示，
+ * 这里改为每 15 分钟重新对时一次。 */
+#define SNTP_SYNC_INTERVAL_MS (15U * 60U * 1000U)
 
 /* 墨水屏整屏刷新约 6 s，断网时不能跟着 Wi-Fi 状态每 15 s 翻一次：
  * 每次连接失败最多重绘一次状态页；失败 WIFI_FAIL_MAX 次，或断网超过
@@ -40,6 +45,10 @@ static const char *TAG = "app";
 
 static volatile bool s_manual;
 static volatile bool s_resume;
+static volatile bool s_sync_request;
+static volatile bool s_manual_sync;
+static bool s_page_countdown;
+static time_t s_page_switch_at;
 
 bool app_manual_mode(void)
 {
@@ -56,6 +65,66 @@ void app_resume_display(void)
     s_resume = true;
 }
 
+void app_request_time_sync(void)
+{
+    s_manual_sync = true;
+    s_sync_request = true;
+}
+
+/* SNTP 同步完成后：手动请求的对时立即重开页面，滚动到新时间；
+ * 每 15 分钟的定时对时不打断画面。 */
+static void app_sntp_sync_cb(struct timeval *tv)
+{
+    (void)tv;
+
+    if (s_manual_sync) {
+        s_manual_sync = false;
+        if (!s_manual) {
+            s_resume = true;
+        }
+    }
+}
+
+/* 打开时钟或倒计时页；循环模式下记录下一次切换时间。 */
+static void app_show_page(bool countdown)
+{
+    countdown_config_t cfg = countdown_config();
+
+    if (countdown) {
+        clock_stop();
+        countdown_start();
+    } else {
+        countdown_stop();
+        clock_start();
+    }
+    s_page_countdown = countdown;
+
+    if (cfg.mode == DISPLAY_CYCLE) {
+        s_page_switch_at = time(NULL) + (time_t)cfg.cycle_sec;
+    }
+}
+
+/* 按网页保存的显示方式打开页面；循环模式从时钟页开始。 */
+static void app_start_configured_page(void)
+{
+    app_show_page(countdown_config().mode == DISPLAY_COUNTDOWN);
+}
+
+/* 推进当前页面；循环模式下到时切换到另一页。 */
+static void app_page_tick(void)
+{
+    if (s_page_countdown) {
+        countdown_poll();
+    } else {
+        clock_poll();
+    }
+
+    if (countdown_config().mode == DISPLAY_CYCLE &&
+        time(NULL) >= s_page_switch_at) {
+        app_show_page(!s_page_countdown);
+    }
+}
+
 /**
  * @brief LED 状态指示：
  * - 未配置/失败：1 Hz 慢闪
@@ -68,7 +137,7 @@ static void app_led_task(void *arg)
     (void)arg;
 
     for (;;) {
-        if (clock_running()) {
+        if (clock_running() || countdown_running()) {
             bsp_led_set(1);
             vTaskDelay(pdMS_TO_TICKS(100));
             bsp_led_set(0);
@@ -176,6 +245,8 @@ static void app_start_sntp(void)
     tzset();
 
     esp_sntp_setoperatingmode(ESP_SNTP_OPMODE_POLL);
+    esp_sntp_set_sync_interval(SNTP_SYNC_INTERVAL_MS);
+    esp_sntp_set_time_sync_notification_cb(app_sntp_sync_cb);
     for (int i = 0; i < total && i < CONFIG_LWIP_SNTP_MAX_SERVERS; i++) {
         esp_sntp_setservername((uint8_t)i,
                                s_ntp_servers[(first + i) % total]);
@@ -205,6 +276,12 @@ static void app_ntp_task(void *arg)
 
     for (;;) {
         bool now_up = wifi_prov_connected();
+
+        if (now_up && s_sync_request) {
+            s_sync_request = false;
+            app_restart_sntp("manual request");
+            started = true;
+        }
 
         if (now_up) {
             if (!started) {
@@ -236,6 +313,7 @@ static int app_clock_command(int stop)
 {
     if (stop) {
         clock_stop();
+        countdown_stop();
         app_enter_manual();
         return 0;
     }
@@ -248,11 +326,30 @@ static int app_clock_command(int stop)
     if (time(NULL) <= (time_t)TIME_VALID_THRESHOLD) {
         return -1;
     }
-    if (clock_running()) {
-        clock_refresh();
-    } else {
-        clock_start();
+    /* 串口 clock 明确回到时钟页；循环模式下仍按保存的间隔继续轮换。 */
+    app_show_page(false);
+    return 0;
+}
+
+/* 串口 countdown 命令：切换显示页，目标时间沿用网页保存的设置。 */
+static int app_countdown_command(int mode)
+{
+    countdown_config_t cfg = countdown_config();
+
+    if (mode < (int)DISPLAY_CLOCK || mode >= (int)DISPLAY_MODE_COUNT) {
+        return -1;
     }
+    if (time(NULL) <= (time_t)TIME_VALID_THRESHOLD) {
+        return -1;
+    }
+
+    cfg.mode = (display_mode_t)mode;
+    if (countdown_config_save(&cfg) != ESP_OK) {
+        return -1;
+    }
+
+    /* 交给主循环重开页面，避免与正在进行的刷新抢面板。 */
+    app_resume_display();
     return 0;
 }
 
@@ -279,6 +376,8 @@ void app_run(void)
                  esp_err_to_name(err));
     }
     wifi_prov_set_clock_control(app_clock_command);
+    wifi_prov_set_countdown_control(app_countdown_command);
+    wifi_prov_set_time_sync_control(app_request_time_sync);
 
     err = app_http_start();
     if (err != ESP_OK) {
@@ -314,11 +413,7 @@ void app_run(void)
             failures = 0;
 
             if (time(NULL) > (time_t)TIME_VALID_THRESHOLD) {
-                if (clock_running()) {
-                    clock_refresh();
-                } else {
-                    clock_start();
-                }
+                app_start_configured_page();
                 clock_logged = true;
             } else {
                 state = wifi_prov_state();
@@ -332,7 +427,7 @@ void app_run(void)
             }
         }
 
-        if (!clock_running()) {
+        if (!clock_running() && !countdown_running()) {
             if (!s_manual) {
                 bool now_up = wifi_prov_connected();
 
@@ -344,8 +439,8 @@ void app_run(void)
                 link_up = now_up;
 
                 if (time(NULL) > (time_t)TIME_VALID_THRESHOLD) {
-                    ESP_LOGI(TAG, "time synced, switching to clock page");
-                    clock_start();
+                    ESP_LOGI(TAG, "time synced, opening display page");
+                    app_start_configured_page();
                     clock_logged = true;
                     continue;
                 }
@@ -389,11 +484,11 @@ void app_run(void)
             vTaskDelay(pdMS_TO_TICKS(500));
         } else {
             if (!s_manual) {
-                clock_poll();
+                app_page_tick();
             }
             if (!clock_logged) {
                 clock_logged = true;
-                ESP_LOGI(TAG, "clock page running");
+                ESP_LOGI(TAG, "display page running");
             }
             vTaskDelay(pdMS_TO_TICKS(200));
         }

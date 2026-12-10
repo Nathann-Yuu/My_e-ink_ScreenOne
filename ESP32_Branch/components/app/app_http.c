@@ -14,6 +14,7 @@
 
 #include "app.h"
 #include "clock.h"
+#include "countdown.h"
 #include "epd.h"
 #include "epd_gfx.h"
 #include "wifi_prov.h"
@@ -110,7 +111,9 @@ static esp_err_t control_post(httpd_req_t *req)
         return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "bad body");
     }
 
-    if (strstr(body, "action=clock") != NULL) {
+    if (strstr(body, "action=sync") != NULL) {
+        app_request_time_sync();
+    } else if (strstr(body, "action=clock") != NULL) {
         app_resume_display();
     } else if (strstr(body, "action=invert") != NULL) {
         app_enter_manual();
@@ -180,6 +183,76 @@ static esp_err_t font_post(httpd_req_t *req)
     return httpd_resp_sendstr(req, "{\"ok\":true}");
 }
 
+static bool body_long(const char *body, const char *key, long *out)
+{
+    char pattern[16];
+    const char *p;
+    char *end;
+
+    snprintf(pattern, sizeof(pattern), "%s=", key);
+    p = strstr(body, pattern);
+    if (p == NULL) {
+        return false;
+    }
+    p += strlen(pattern);
+    *out = strtol(p, &end, 10);
+    return end != p;
+}
+
+static esp_err_t countdown_post(httpd_req_t *req)
+{
+    char body[128];
+    long hour;
+    long minute;
+    long cycle;
+    long secs;
+    countdown_config_t cfg = countdown_config();
+
+    if (read_body(req, body, sizeof(body)) < 0) {
+        return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "bad body");
+    }
+    if (!body_long(body, "h", &hour) || !body_long(body, "m", &minute) ||
+        !body_long(body, "cycle", &cycle)) {
+        return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST,
+                                   "missing fields");
+    }
+    if (hour < 0 || hour > 23 || minute < 0 || minute > 59 ||
+        cycle < 1 || cycle > 65535) {
+        return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST,
+                                   "bad hour/minute/cycle");
+    }
+
+    if (strstr(body, "mode=countdown") != NULL) {
+        cfg.mode = DISPLAY_COUNTDOWN;
+    } else if (strstr(body, "mode=cycle") != NULL) {
+        cfg.mode = DISPLAY_CYCLE;
+    } else if (strstr(body, "mode=clock") != NULL) {
+        cfg.mode = DISPLAY_CLOCK;
+    } else {
+        return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "unknown mode");
+    }
+
+    cfg.hour = (uint8_t)hour;
+    cfg.minute = (uint8_t)minute;
+    cfg.cycle_sec = (uint16_t)cycle;
+    if (body_long(body, "secs", &secs)) {
+        cfg.show_seconds = (secs != 0);
+    }
+
+    esp_err_t err = countdown_config_save(&cfg);
+    if (err != ESP_OK) {
+        return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR,
+                                   esp_err_to_name(err));
+    }
+
+    /* 保存后立即按新设置重开页面（整屏刷新约 6 秒）。 */
+    app_resume_display();
+
+    httpd_resp_set_type(req, "application/json");
+    httpd_resp_set_hdr(req, "Connection", "close");
+    return httpd_resp_sendstr(req, "{\"ok\":true}");
+}
+
 static esp_err_t api_status_get(httpd_req_t *req)
 {
     char timebuf[24] = "--";
@@ -194,15 +267,36 @@ static esp_err_t api_status_get(httpd_req_t *req)
     uint8_t mac[6] = {0};
     esp_read_mac(mac, ESP_MAC_WIFI_STA);
 
-    char json[384];
+    countdown_config_t ccfg = countdown_config();
+    char offwork[8];
+    const char *page;
+
+    snprintf(offwork, sizeof(offwork), "%02u:%02u", (unsigned)ccfg.hour,
+             (unsigned)ccfg.minute);
+    if (app_manual_mode()) {
+        page = "manual";
+    } else if (clock_running()) {
+        page = "clock";
+    } else if (countdown_running()) {
+        page = "countdown";
+    } else {
+        page = "setup";
+    }
+
+    char json[512];
     snprintf(json, sizeof(json),
-             "{\"manual\":%s,\"clock\":%s,\"ticks\":%u,\"wifi\":\"%s\","
+             "{\"manual\":%s,\"clock\":%s,\"countdown\":%s,\"page\":\"%s\","
+             "\"mode\":\"%s\",\"offwork\":\"%s\",\"cycle\":%u,\"secs\":%s,"
+             "\"ticks\":%u,\"wifi\":\"%s\","
              "\"time\":\"%s\",\"ip\":\"%s\",\"font\":\"%s\","
              "\"mac\":\"%02X:%02X:%02X:%02X:%02X:%02X\","
              "\"heap\":%u,\"uptime\":%u}",
              app_manual_mode() ? "true" : "false",
              clock_running() ? "true" : "false",
-             (unsigned)clock_ticks(),
+             countdown_running() ? "true" : "false", page,
+             countdown_mode_name(ccfg.mode), offwork,
+             (unsigned)ccfg.cycle_sec,
+             ccfg.show_seconds ? "true" : "false", (unsigned)clock_ticks(),
              wifi_prov_state_str(wifi_prov_state()), timebuf, wifi_prov_ip(),
              clock_font_name(clock_font()),
              mac[0], mac[1], mac[2], mac[3], mac[4], mac[5],
@@ -235,6 +329,9 @@ esp_err_t app_http_start(void)
     static const httpd_uri_t uri_font = {
         .uri = "/api/font", .method = HTTP_POST, .handler = font_post,
     };
+    static const httpd_uri_t uri_countdown = {
+        .uri = "/api/countdown", .method = HTTP_POST, .handler = countdown_post,
+    };
 
     esp_err_t err = httpd_register_uri_handler(server, &uri_push);
     if (err == ESP_OK) {
@@ -245,6 +342,9 @@ esp_err_t app_http_start(void)
     }
     if (err == ESP_OK) {
         err = httpd_register_uri_handler(server, &uri_font);
+    }
+    if (err == ESP_OK) {
+        err = httpd_register_uri_handler(server, &uri_countdown);
     }
     if (err == ESP_OK) {
         ESP_LOGI(TAG, "display API ready");
